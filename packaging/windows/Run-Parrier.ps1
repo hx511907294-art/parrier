@@ -7,6 +7,7 @@
 #
 #   .\Run-Parrier.ps1 chat
 #   .\Run-Parrier.ps1 -t https://example.lab --scan-mode quick
+#   .\Run-Parrier.ps1 web     (the dashboard; also web stop, logs, status, reset-password)
 #
 # Run data stays inside the portable folder:
 #   <extracted folder>\data\runs
@@ -53,6 +54,30 @@ if ($LASTEXITCODE -ne 0) {
 if ($networks -notcontains 'parrier-sandbox-egress') {
     & docker network create parrier-sandbox-egress | Out-Null
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
+
+switch ($args[0]) {
+    # The dashboard keeps running in the background. Stopping it stops its scans.
+    'web' {
+        $sub = [string]$args[1]
+        if ($sub -eq '') {
+            & docker compose -f $compose up -d web
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $port = if ($env:PARRIER_WEB_PORT) { $env:PARRIER_WEB_PORT } else { '8787' }
+            Write-Host "dashboard: http://localhost:$port"
+            & docker compose -f $compose exec -T web parrier web status
+        } elseif ($sub -eq 'stop') {
+            & docker compose -f $compose stop web
+        } elseif ($sub -eq 'logs') {
+            & docker compose -f $compose logs -f web
+        } elseif ($sub -in 'status', 'reset-password') {
+            & docker compose -f $compose exec -T web parrier web $sub
+        } else {
+            [Console]::Error.WriteLine('usage: parrier web [stop | logs | status | reset-password]')
+            exit 1
+        }
+        exit $LASTEXITCODE
+    }
 }
 
 $runArgs = @('compose', '-f', $compose, 'run', '--rm')

@@ -17,99 +17,11 @@ import (
 	"parrier/internal/llm"
 )
 
-// providerTemplate is one "connect a key" preset. Curated is the fallback list
-// shown when the endpoint rejects /models — an honest label, not a claim that
-// the ids exist: the coding-plan endpoints' /models behavior is unverified.
-type providerTemplate struct {
-	Name     string
-	Protocol llm.Protocol
-	BaseURL  string
-	Curated  []string
-}
-
-// providerTemplates is the 7 built-in presets from the keymap overlay. Anthropic
-// bases carry no /v1: llm.anthropicBase strips it, and the SDK appends
-// "v1/messages" itself, so the canonical stored base is the bare host/path.
-var providerTemplates = []providerTemplate{
-	{
-		Name: "DeepSeek (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://api.deepseek.com/v1",
-	},
-	{
-		Name: "OpenRouter", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://openrouter.ai/api/v1",
-	},
-	{
-		Name: "Kimi (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://api.moonshot.ai/v1",
-	},
-	{
-		Name: "GLM (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://open.bigmodel.cn/api/paas/v4",
-	},
-	{
-		Name: "Anthropic (API Key)", Protocol: llm.ProtocolAnthropic,
-		BaseURL: "https://api.anthropic.com",
-		Curated: []string{"claude-sonnet-4-5", "claude-opus-4-1", "claude-haiku-4-5"},
-	},
-	{
-		Name: "Kimi for Coding", Protocol: llm.ProtocolAnthropic,
-		BaseURL: "https://api.kimi.ai/coding/",
-		Curated: []string{"k3.1-pro", "k3.1-pro-highspeed", "k3", "k3-256k", "kimi-for-coding", "kimi-for-coding-highspeed"},
-	},
-	{
-		Name: "GLM Coding Plan", Protocol: llm.ProtocolAnthropic,
-		BaseURL: "https://open.bigmodel.cn/api/anthropic",
-		Curated: []string{"glm-4.6", "glm-4.5-air", "glm-4.5-flash"},
-	},
-	{
-		Name: "CommandCode (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://api.commandcode.ai/provider/v1",
-	},
-	{
-		Name: "OpenCode Zen (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://opencode.ai/zen/v1",
-		Curated: []string{"deepseek-v4-pro", "kimi-k2.6", "glm-5.2", "grok-build-0.1", "deepseek-v4-flash-free"},
-	},
-	{
-		Name: "OpenCode Go (Subscription)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://opencode.ai/zen/go/v1",
-	},
-	{
-		Name: "Alibaba DashScope (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://dashscope.aliyuncs.com/compatible-mode/v1",
-		Curated: []string{"qwen3.8-max", "qwen-plus", "qwen-turbo", "qwen3-coder-plus"},
-	},
-	{
-		Name: "NVIDIA NIM (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://integrate.api.nvidia.com/v1",
-	},
-	{
-		Name: "MiniMax (API Key)", Protocol: llm.ProtocolOpenAI,
-		BaseURL: "https://api.minimax.io/v1",
-		Curated: []string{"MiniMax-M3.1-Flash", "MiniMax-M3"},
-	},
-}
-
 const (
 	modelSourceFetched = "fetched"
 	modelSourceCurated = "curated"
 	connectRowKey      = "+ connect a provider"
 )
-
-// maskKey is the only rendering of an API key this package allows: first 3 +
-// "…" + last 4. Anything shorter than 8 runes is masked outright — showing
-// 3+4 of a 7-char string would print the whole secret.
-func maskKey(key string) string {
-	r := []rune(strings.TrimSpace(key))
-	switch {
-	case len(r) == 0:
-		return "—"
-	case len(r) < 8:
-		return "…"
-	}
-	return string(r[:3]) + "…" + string(r[len(r)-4:])
-}
 
 // panelStage is the configurator's state machine.
 type panelStage int
@@ -213,7 +125,7 @@ func newProvidersPanel(store providerStore, th theme) *providersPanel {
 	}
 	p.setWidth(p.width)
 
-	f, err := store.load()
+	f, err := store.Load()
 	if err != nil {
 		p.errText = err.Error()
 		return p
@@ -222,7 +134,7 @@ func newProvidersPanel(store providerStore, th theme) *providersPanel {
 	p.roleModels = copyRoleAssignments(f.RoleModels)
 	p.posture = f.Posture
 	p.privacy = f.Privacy
-	p.eng = f.engineSettings
+	p.eng = f.EngineSettings
 	if p.posture == "" {
 		p.posture = "balanced"
 	}
@@ -310,7 +222,7 @@ func (p *providersPanel) setProfile(pr providerProfile) {
 // persist writes the current list. A failure is surfaced, never swallowed:
 // the operator has to know the key did not land on disk.
 func (p *providersPanel) persist() {
-	err := p.store.save(providerStoreFile{Selected: p.selected, Profiles: p.profiles, RoleModels: p.roleModels, Posture: p.posture, Privacy: p.privacy, engineSettings: p.eng})
+	err := p.store.Save(providerStoreFile{Selected: p.selected, Profiles: p.profiles, RoleModels: p.roleModels, Posture: p.posture, Privacy: p.privacy, EngineSettings: p.eng})
 	if err != nil {
 		p.errText = err.Error()
 		return
@@ -572,7 +484,7 @@ func (p *providersPanel) savePrices() tea.Cmd {
 		rates[i] = v
 	}
 	prices := &providerPrices{InputMtok: rates[0], CachedInputMtok: rates[1], OutputMtok: rates[2]}
-	if prices.empty() {
+	if prices.Empty() {
 		prices = nil // all three cleared: the profile is back to "unknown"
 	}
 	pr.Prices = prices
@@ -911,22 +823,6 @@ func containsFold(s, sub string) bool {
 }
 
 // slug turns a label into a stable id: lowercase alnum, single dashes.
-func slug(s string) string {
-	var b strings.Builder
-	dash := false
-	for _, r := range strings.ToLower(s) {
-		switch {
-		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
-			b.WriteRune(r)
-			dash = false
-		case !dash && b.Len() > 0:
-			b.WriteByte('-')
-			dash = true
-		}
-	}
-	return strings.Trim(b.String(), "-")
-}
-
 // render draws the panel; no branch ever renders an API key, which is what
 // keeps the secret out of any screen dump.
 func (p *providersPanel) render() string {
@@ -1250,7 +1146,7 @@ func (p *providersPanel) listRows(top, innerW int) ([]string, []hitRect) {
 			model = st.styleWarn.Render(padRight("no model", modelW))
 		}
 		price := st.dim.Render(p.priceTag(pr))
-		if !pr.Prices.complete() {
+		if !pr.Prices.Complete() {
 			price = st.styleWarn.Render(p.priceTag(pr))
 		}
 		if p.busy && p.pendingID == pr.ID {
@@ -1291,10 +1187,10 @@ func endpointHost(raw string) string {
 // missing. Cached input lives in the price form; it never decides a choice.
 func (p *providersPanel) priceTag(pr providerProfile) string {
 	switch {
-	case pr.Prices.complete():
+	case pr.Prices.Complete():
 		return "$" + strconv.FormatFloat(pr.Prices.InputMtok, 'f', -1, 64) +
 			" / $" + strconv.FormatFloat(pr.Prices.OutputMtok, 'f', -1, 64)
-	case pr.Prices.partial():
+	case pr.Prices.Partial():
 		return "incomplete prices"
 	}
 	return "no prices"

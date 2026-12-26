@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -181,5 +182,20 @@ func TestApprovalSessionScopeRemembers(t *testing.T) {
 	dec, ok := d.lookup("exec_command")
 	if !ok || !dec.Approved {
 		t.Fatalf("session decision not remembered: ok=%v dec=%+v", ok, dec)
+	}
+}
+
+// The operator must see what an approval lets run, without identity secrets.
+func TestApprovalEventCarriesRedactedArgs(t *testing.T) {
+	ev := newApprovalRequested(&ApprovalRequest{Tool: "exec_command", Args: `{"command":"id"}`})
+	if ev.Args["command"] != "id" {
+		t.Errorf("args = %v", ev.Args)
+	}
+	for name := range identitySecretTools {
+		gate := &ApprovalTool{matrix: &PolicyMatrix{}}
+		ev := newApprovalRequested(gate.request(name, `{"token":"s3cret-value"}`))
+		if strings.Contains(fmt.Sprint(ev.Args), "s3cret-value") {
+			t.Errorf("%s: approval event leaks the token", name)
+		}
 	}
 }

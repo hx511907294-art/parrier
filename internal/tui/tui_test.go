@@ -1163,15 +1163,15 @@ func TestRunConfigCarriesAttachments(t *testing.T) {
 	if len(cfg.Attachments) != 2 || cfg.Attachments[0] != "/tmp/notes.md" {
 		t.Fatalf("attachments = %#v", cfg.Attachments)
 	}
-	sup := &Supervisor{cfg: RunConfig{Attachments: cfg.Attachments}}
+	sup := NewSupervisor(RunConfig{Attachments: cfg.Attachments})
 	found := 0
-	for i, a := range sup.args() {
-		if a == "--attach" && i+1 < len(sup.args()) {
+	for i, a := range sup.Args() {
+		if a == "--attach" && i+1 < len(sup.Args()) {
 			found++
 		}
 	}
 	if found != 2 {
-		t.Fatalf("--attach count = %d in %v", found, sup.args())
+		t.Fatalf("--attach count = %d in %v", found, sup.Args())
 	}
 }
 
@@ -1189,15 +1189,15 @@ func TestExtendRun(t *testing.T) {
 		ScanMode:    "deep",
 		RunName:     "tui-run-a-extended-deadbe",
 	})
-	args := sup.args()
+	args := sup.Args()
 	joined := strings.Join(args, " ")
 	for _, want := range []string{"-t https://a.example", "--prior parrier_runs/run-a", "--scan-mode deep", "--run-name tui-run-a-extended-deadbe"} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args %v missing %q", args, want)
 		}
 	}
-	if env := strings.Join(sup.env(), ";"); !strings.Contains(env, "PARRIER_INSTRUCTION=pivot to the admin panel") {
-		t.Fatalf("instruction missing from env: %v", sup.env())
+	if env := strings.Join(sup.Env(), ";"); !strings.Contains(env, "PARRIER_INSTRUCTION=pivot to the admin panel") {
+		t.Fatalf("instruction missing from env: %v", sup.Env())
 	}
 
 	// The command gate: no extension before finish, none with an empty box.

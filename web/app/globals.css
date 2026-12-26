@@ -1,0 +1,194 @@
+@source "../node_modules/@cloudflare/kumo/dist/**/*.js";
+@import "@cloudflare/kumo/styles";
+@import "tailwindcss";
+
+/* Kumo's tokens in Parrier's colours: neutral, with red kept for the mark, the
+   main action and what needs attention. lib/theme.ts sets data-mode. */
+:root {
+  --color-kumo-canvas: light-dark(#f6f6f4, #0b0c0e);
+  --color-kumo-elevated: light-dark(#faf9f8, #101215);
+  --color-kumo-recessed: light-dark(#eeedea, #1a1d21);
+  --color-kumo-base: light-dark(#ffffff, #141619);
+  --color-kumo-tint: light-dark(#f1f0ed, #1d2024);
+  --color-kumo-control: light-dark(#ffffff, #101215);
+  --color-kumo-hairline: light-dark(#e4e2de, #24282d);
+  --color-kumo-line: light-dark(rgb(20 22 26 / 0.14), #30353b);
+  --color-kumo-brand: light-dark(#c2301f, #d93a28);
+  --color-kumo-brand-hover: light-dark(#a8281a, #c33322);
+  --text-color-kumo-default: light-dark(#14161a, #f0ede5);
+  --text-color-kumo-strong: light-dark(#0b0c0e, #fdfcf9);
+  --text-color-kumo-subtle: light-dark(#5f5b54, #a19c93);
+  --text-color-kumo-placeholder: light-dark(#75716a, #87837b);
+  --text-color-kumo-brand: light-dark(#c2301f, #ff5a45);
+
+  --critical: light-dark(#b42e1d, #ff6450);
+  --high: light-dark(#a3460f, #ff985c);
+  --medium: light-dark(#7a5800, #f2c14e);
+  --low: light-dark(#2f6180, #8fb9d4);
+  --informational: light-dark(#5f5b54, #a19c93);
+}
+
+@theme inline {
+  --color-critical: var(--critical);
+  --color-high: var(--high);
+  --color-medium: var(--medium);
+  --color-low: var(--low);
+  --color-informational: var(--informational);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  body {
+    background: var(--color-kumo-canvas);
+    color: var(--text-color-kumo-default);
+    font-size: 14px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  summary {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-kumo-brand);
+    outline-offset: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  ::selection {
+    background: var(--color-kumo-brand);
+    color: #fff;
+  }
+}
+
+/* GSAP checks this setting itself (lib/motion.ts). */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---- reports ---- */
+/* Kumo's switch is blue, or invisible while off in its neutral form. */
+[role="switch"] {
+  background: light-dark(#8f8a82, #5d6068);
+}
+[role="switch"][data-checked] {
+  background: var(--text-color-kumo-default);
+}
+[role="switch"] > * {
+  background: light-dark(#fff, #101114);
+}
+[role="switch"]:not([data-checked]) > * {
+  background: #fff;
+}
+
+.report {
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+  font-size: 15px;
+  line-height: 1.65;
+}
+.report > * + * {
+  margin-top: 1em;
+}
+.report h1 {
+  font-size: 1.7rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.report h2 {
+  margin-top: 2em;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.report h3 {
+  margin-top: 1.6em;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+.report h4 {
+  font-weight: 600;
+}
+.report ul {
+  list-style: disc;
+  padding-left: 1.4em;
+}
+.report ol {
+  list-style: decimal;
+  padding-left: 1.6em;
+}
+.report li + li {
+  margin-top: 0.3em;
+}
+.report a {
+  color: var(--text-color-kumo-brand);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.report code {
+  font-family: var(--font-geist-mono), monospace;
+  font-size: 0.88em;
+  background: var(--color-kumo-recessed);
+  padding: 0.1em 0.35em;
+  border-radius: 4px;
+}
+.report pre {
+  overflow-x: auto;
+  background: var(--color-kumo-base);
+  border: 1px solid var(--color-kumo-hairline);
+  border-radius: 8px;
+  padding: 0.9em 1.1em;
+  line-height: 1.55;
+  overflow-wrap: normal;
+}
+.report pre code {
+  background: none;
+  padding: 0;
+}
+.report .table {
+  overflow-x: auto;
+}
+.report table {
+  width: 100%;
+  font-size: 0.92em;
+  border-collapse: collapse;
+  overflow-wrap: normal;
+}
+.report th {
+  text-align: left;
+  font-weight: 600;
+  color: var(--text-color-kumo-subtle);
+}
+.report th,
+.report td {
+  padding: 0.5em 1em 0.5em 0;
+  border-bottom: 1px solid var(--color-kumo-hairline);
+  vertical-align: top;
+}
+.report blockquote {
+  border-left: 2px solid var(--color-kumo-hairline);
+  padding-left: 1em;
+  color: var(--text-color-kumo-subtle);
+}
+.report hr {
+  border-color: var(--color-kumo-hairline);
+}
+
+@media print {
+  .no-print,
+  aside {
+    display: none !important;
+  }
+  :root {
+    color-scheme: light !important;
+  }
+}

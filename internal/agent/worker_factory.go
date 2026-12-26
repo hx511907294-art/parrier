@@ -274,7 +274,7 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 				next: next, ctrl: deps.ctrl, agentID: name, meter: deps.meter,
 				activity: deps.activity, lifecycle: state, loop: loop,
 				onResult: func(toolName, callID string, ok bool, summary string) {
-					deps.emit(events.NewToolResult(toolName, callID, ok, summary))
+					deps.emit(events.NewToolResult(toolName, callID, ok, summary).By(name))
 				},
 			})
 		}

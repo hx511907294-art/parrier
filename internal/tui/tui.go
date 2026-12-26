@@ -27,6 +27,7 @@ import (
 
 	"parrier/internal/agent"
 	"parrier/internal/config"
+	"parrier/internal/launch"
 	"parrier/internal/proxy"
 	"parrier/internal/report"
 )
@@ -371,14 +372,14 @@ func newModel(runsRoot string) *model {
 	m.refreshRuns()
 	// A broken store only shows itself in the panel: the welcome strip it feeds
 	// is decoration, so it must not turn startup into a hard failure.
-	if f, err := (providerStore{path: m.providersPath}).load(); err == nil {
+	if f, err := (providerStore{Path: m.providersPath}).Load(); err == nil {
 		m.profiles, m.selID = f.Profiles, f.Selected
 		m.roleModels = copyRoleAssignments(f.RoleModels)
 		if f.Posture != "" {
 			m.posture = f.Posture
 		}
 		m.privacy = f.Privacy
-		m.eng = f.engineSettings
+		m.eng = f.EngineSettings
 	}
 	m.proxyPool, _ = proxy.Load(m.proxiesPath)
 	m.layout()
@@ -1208,7 +1209,7 @@ func (m *model) popChip() tea.Cmd {
 // openPanel draws the provider configurator over the welcome screen. The
 // store is re-read on open so a file edited outside the TUI is picked up.
 func (m *model) openPanel() tea.Cmd {
-	m.panel = newProvidersPanel(providerStore{path: m.providersPath}, m.theme)
+	m.panel = newProvidersPanel(providerStore{Path: m.providersPath}, m.theme)
 	m.panel.setWidth(m.contentW)
 	m.ta.Blur() // no second cursor behind the panel
 	return textinput.Blink
@@ -1650,7 +1651,7 @@ func (m *model) capEffective() bool {
 		return false
 	}
 	if pr, ok := m.selectedProfile(); ok {
-		return pr.Prices.complete()
+		return pr.Prices.Complete()
 	}
 	return pricesFromEnv() != nil
 }
@@ -1663,7 +1664,7 @@ func (m *model) runConfig(res TargetResult, directive string) (RunConfig, error)
 	cfg := RunConfig{
 		Target:          res.Target,
 		Instruction:     strings.TrimSpace(directive),
-		RunName:         tuiRunName(res.Target),
+		RunName:         launch.RunNameFor("tui", res.Target),
 		Budget:          m.budget,
 		RunsDir:         m.runsRoot,
 		AndroidDevice:   m.androidDevice,
@@ -1678,79 +1679,11 @@ func (m *model) runConfig(res TargetResult, directive string) (RunConfig, error)
 		CoverageProfile: m.coverageName(),
 		StopWhenDone:    m.stopWhenDone && strings.TrimSpace(directive) != "",
 	}
-	roleModels, incompletePricing, err := resolveRoleModels(m.roleModels, m.profiles)
-	if err != nil {
-		return cfg, err
-	}
-	cfg.RoleModels = roleModels
-	if incompletePricing {
-		cfg.Budget = 0
-	}
+	var selected *providerProfile
 	if pr, ok := m.selectedProfile(); ok {
-		if strings.TrimSpace(pr.DefaultModel) == "" {
-			return cfg, fmt.Errorf("%s has no model · /model to pick one", pr.Label)
-		}
-		cfg.Model = pr.DefaultModel
-		cfg.APIKey = pr.APIKey
-		cfg.BaseURL = pr.BaseURL
-		cfg.Protocol = pr.Protocol
-		cfg.Prices = pr.Prices
-		if !cfg.Prices.complete() {
-			// No complete pricing: a budget>0 run would die before its first
-			// event. Drop both the cap and the partial env, and say so at launch.
-			cfg.Prices = nil
-			cfg.Budget = 0
-		}
-		return cfg, nil
+		selected = &pr
 	}
-
-	cfg.Model = os.Getenv("PARRIER_MODEL")
-	cfg.APIKey = os.Getenv("PARRIER_API_KEY")
-	cfg.BaseURL = os.Getenv("LLM_API_BASE")
-	cfg.Protocol = os.Getenv("PARRIER_PROTOCOL")
-	cfg.Prices = pricesFromEnv()
-	if cfg.Prices == nil {
-		cfg.Budget = 0 // same rule as the profile path: no pricing, no cap
-	}
-	if strings.TrimSpace(cfg.Model) == "" {
-		return cfg, errors.New("no model · connect a provider (/model) or set PARRIER_MODEL")
-	}
-	return cfg, nil
-}
-
-// pricesFromEnv reads the PARRIER_PRICE_* overrides the engine already honors.
-// Partial env pricing is unknown, not half-known: it yields nil so the launch
-// goes unbudgeted instead of dying on config_error.
-func pricesFromEnv() *Prices {
-	get := func(key string) float64 {
-		v, err := strconv.ParseFloat(strings.TrimSpace(os.Getenv(key)), 64)
-		if err != nil || v <= 0 {
-			return 0
-		}
-		return v
-	}
-	p := &Prices{
-		InputMtok:       get("PARRIER_PRICE_INPUT_PER_MTOK"),
-		CachedInputMtok: get("PARRIER_PRICE_CACHED_INPUT_PER_MTOK"),
-		OutputMtok:      get("PARRIER_PRICE_OUTPUT_PER_MTOK"),
-	}
-	if !p.complete() {
-		return nil
-	}
-	return p
-}
-
-// tuiRunName is the run directory name for a TUI-launched run. The base keeps
-// the target readable; the random suffix keeps two launches against one target
-// apart, because the engine refuses a directory that already holds a run and
-// the screen would otherwise replay the previous run's events.
-func tuiRunName(target string) string {
-	base := target
-	if i := strings.LastIndexAny(base, "/\\"); i >= 0 && i < len(base)-1 {
-		base = base[i+1:]
-	}
-	base = strings.TrimSuffix(base, filepath.Ext(base))
-	return "tui-" + sanitizeRunName(base) + "-" + randomRunSuffix()
+	return cfg, cfg.ApplyModels(selected, m.roleModels, m.profiles)
 }
 
 // launch spawns the child, starts the running screen, and returns its first
@@ -2083,10 +2016,11 @@ func effortLine(e string) string {
 // saveSettings writes every welcome-owned setting in one place, so a save
 // for one setting can never reset another.
 func (m *model) saveSettings() error {
-	return (providerStore{path: m.providersPath}).save(providerStoreFile{
+	return (providerStore{Path: m.providersPath}).Save(providerStoreFile{
 		Selected: m.selID, Profiles: m.profiles, RoleModels: m.roleModels,
-		Posture: m.posture, Privacy: m.privacy, engineSettings: m.eng,
+		Posture: m.posture, Privacy: m.privacy, EngineSettings: m.eng,
 	})
+
 }
 
 // runSlash executes one local command. Names are the palette's canonical ones;
@@ -3109,13 +3043,4 @@ func truncate(s string, w int) string {
 		return ""
 	}
 	return ansi.Truncate(s, w, "…")
-}
-
-// runsRootDefault is where runs live: PARRIER_RUNS_DIR (the container sets /runs),
-// else ./parrier_runs for a checkout run directly on the host.
-func runsRootDefault() string {
-	if v := strings.TrimSpace(os.Getenv("PARRIER_RUNS_DIR")); v != "" {
-		return v
-	}
-	return "parrier_runs"
 }

@@ -154,7 +154,7 @@ func TestStopWhenDoneRunConfigAndTags(t *testing.T) {
 
 func TestStopWhenDoneEnvOnlyWhenOnWithTask(t *testing.T) {
 	has := func(cfg RunConfig) bool {
-		for _, e := range (&Supervisor{cfg: cfg}).env() {
+		for _, e := range NewSupervisor(cfg).Env() {
 			if e == "PARRIER_STOP_WHEN_DONE=1" {
 				return true
 			}
@@ -176,7 +176,7 @@ func TestStopWhenDonePersistsAcrossLaunches(t *testing.T) {
 	var cfgs []RunConfig
 	spawn := func(cfg RunConfig) (*Supervisor, error) {
 		cfgs = append(cfgs, cfg)
-		return &Supervisor{cfg: cfg}, nil
+		return NewSupervisor(cfg), nil
 	}
 	m.spawn = spawn
 	m.setStopWhenDone(true)

@@ -8,6 +8,8 @@
 #   ./parrier.sh build-lab      build the optional Android lab image (needs build)
 #   ./parrier.sh dev [args...]  compile the working tree in a Go container
 #                              (no image build; defaults to chat)
+#   ./parrier.sh web            start the dashboard (also web stop, logs, status,
+#                              reset-password)
 #   ./parrier.sh [args...]      run Parrier, e.g. chat, or -t <target> --scan-mode quick
 set -euo pipefail
 
@@ -61,6 +63,20 @@ case "${1:-}" in
         exec docker compose -f "$compose" --profile sandbox build sandbox
         ;;
     build-lab) exec docker compose -f "$compose" --profile lab build lab ;;
+    # The dashboard keeps running in the background. Stopping it stops its scans.
+    web)
+        case "${2:-}" in
+            "")
+                docker compose -f "$compose" up -d web
+                echo "dashboard: http://localhost:${PARRIER_WEB_PORT:-8787}"
+                exec docker compose -f "$compose" exec -T web parrier web status
+                ;;
+            stop) exec docker compose -f "$compose" stop web ;;
+            logs) exec docker compose -f "$compose" logs -f web ;;
+            status|reset-password) exec docker compose -f "$compose" exec -T web parrier web "$2" ;;
+            *) echo "usage: ./parrier.sh web [stop | logs | status | reset-password]" >&2; exit 1 ;;
+        esac
+        ;;
     dev)
         shift
         # Keep a TTY when there is one; scripted stdin gets -T.

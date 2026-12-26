@@ -242,6 +242,12 @@ func NewToolResult(tool, callID string, ok bool, summary string) *Event {
 	return &Event{Type: "tool_result", Tool: tool, CallID: callID, OK: boolp(ok), Summary: summary}
 }
 
+// By names the agent an event belongs to.
+func (e *Event) By(agent string) *Event {
+	e.Agent = agent
+	return e
+}
+
 // FindingRecorded carries the fields finding_recorded needs.
 type FindingRecorded struct {
 	ID                       string

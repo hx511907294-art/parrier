@@ -21,11 +21,11 @@ func TestCoverageProfileTUIControl(t *testing.T) {
 	if cfg, err := m.runConfig(TargetResult{Target: "example.com", Found: true}, ""); err != nil || cfg.CoverageProfile != "light" {
 		t.Fatalf("runConfig coverage=%q err=%v, want light", cfg.CoverageProfile, err)
 	}
-	env := strings.Join((&Supervisor{cfg: RunConfig{CoverageProfile: "web-default"}}).env(), "\n")
+	env := strings.Join(NewSupervisor(RunConfig{CoverageProfile: "web-default"}).Env(), "\n")
 	if !strings.Contains(env, "PARRIER_COVERAGE_PROFILE=web-default") {
 		t.Fatalf("env missing coverage profile:\n%s", env)
 	}
-	env = strings.Join((&Supervisor{cfg: RunConfig{CoverageProfile: ""}}).env(), "\n")
+	env = strings.Join(NewSupervisor(RunConfig{CoverageProfile: ""}).Env(), "\n")
 	if !strings.Contains(env, "PARRIER_COVERAGE_PROFILE=light") {
 		t.Fatalf("empty profile must become explicit light:\n%s", env)
 	}

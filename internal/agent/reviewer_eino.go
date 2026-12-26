@@ -168,7 +168,7 @@ func runReviewEino(ctx context.Context, deps reviewerDeps) (ReviewVerdict, error
 			next: softenToolError(t), ctrl: deps.ctrl, agentID: "reviewer", meter: deps.meter,
 			activity: deps.activity, lifecycle: state, loop: loop,
 			onResult: func(toolName, callID string, ok bool, summary string) {
-				deps.emit(events.NewToolResult(toolName, callID, ok, summary))
+				deps.emit(events.NewToolResult(toolName, callID, ok, summary).By("reviewer"))
 			},
 		})
 	}

@@ -19,15 +19,15 @@ func roleTestProfiles() []providerProfile {
 
 func TestRoleModelsPersistAndResolve(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "providers.json")
-	store := providerStore{path: path}
+	store := providerStore{Path: path}
 	assignments := map[string]roleModelAssignment{
 		"recon":    {ProviderID: "cheap", Model: "cheap-small"},
 		"reviewer": {ProviderID: "lead", Model: "lead-x"},
 	}
-	if err := store.save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles(), RoleModels: assignments}); err != nil {
+	if err := store.Save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles(), RoleModels: assignments}); err != nil {
 		t.Fatal(err)
 	}
-	loaded, err := store.load()
+	loaded, err := store.Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,8 +79,8 @@ func TestRoleModelsRejectsBrokenReferenceAndMarksIncompletePricing(t *testing.T)
 
 func TestRoleModelsPanelAssignsWithoutChangingLead(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "providers.json")
-	store := providerStore{path: path}
-	if err := store.save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles()}); err != nil {
+	store := providerStore{Path: path}
+	if err := store.Save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles()}); err != nil {
 		t.Fatal(err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -114,7 +114,7 @@ func TestRoleModelsPanelAssignsWithoutChangingLead(t *testing.T) {
 	if got := p.roleModels["recon"]; got.ProviderID != "cheap" || got.Model != "cheap-small" {
 		t.Fatalf("recon assignment=%+v", got)
 	}
-	loaded, err := store.load()
+	loaded, err := store.Load()
 	if err != nil || loaded.RoleModels["recon"].Model != "cheap-small" {
 		t.Fatalf("assignment not persisted: %+v err=%v", loaded.RoleModels, err)
 	}
@@ -175,11 +175,11 @@ func TestRoleModelsRunConfigAndSupervisor(t *testing.T) {
 		t.Fatalf("run role config=%+v", got)
 	}
 	sup := NewSupervisor(cfg)
-	if strings.Contains(strings.Join(sup.args(), " "), "ROLE_MODELS") {
+	if strings.Contains(strings.Join(sup.Args(), " "), "ROLE_MODELS") {
 		t.Fatal("role configuration must not land on argv")
 	}
 	var payload string
-	for _, entry := range sup.env() {
+	for _, entry := range sup.Env() {
 		if strings.HasPrefix(entry, "PARRIER_ROLE_MODELS=") {
 			payload = strings.TrimPrefix(entry, "PARRIER_ROLE_MODELS=")
 		}

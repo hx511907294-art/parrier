@@ -302,7 +302,9 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// platform has no identity to record and detection degrades to
 	// run_finished-only.
 	if tok, tokErr := report.SelfCreationToken(); tokErr == nil {
+		host, _ := os.Hostname()
 		if err := report.WriteEngineFile(runDir, report.EngineFile{
+			Host:      host,
 			PID:       os.Getpid(),
 			Created:   tok,
 			RunID:     runName,
@@ -311,6 +313,8 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 			fmt.Fprintf(opts.Stderr, "parrier: engine marker write failed: %v\n", err)
 		}
 	}
+
+	defer report.StartHeartbeat(runDir)()
 
 	eventFile, startSeq, err := openEventLog(runDir, runName, isResume)
 	if err != nil {
@@ -1067,7 +1071,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		gt := &gateTool{
 			next: softenToolError(t), ctrl: ctrl, agentID: "lead", meter: m, activity: activity, lifecycle: lc,
 			onResult: func(name, callID string, ok bool, summary string) {
-				emit(events.NewToolResult(name, callID, ok, summary))
+				emit(events.NewToolResult(name, callID, ok, summary).By("lead"))
 			},
 		}
 		leadGateTools = append(leadGateTools, gt)
@@ -1216,6 +1220,8 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// Business interrupt (approval/decision): wait for the operator's decision on
 	// the control channel, push it, and resume the checkpointed loop. With no
 	// operator channel the run stops as interrupted (classified below).
+	seizeCtx, releaseSeize := ctrl.RegisterTool(ctx) // cancelled by a seize
+	defer releaseSeize()
 	for errors.Is(runErr, ErrAwaitingDecision) && opts.Stdin != nil {
 		select {
 		case item := <-decisionCh:
@@ -1224,8 +1230,8 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 			}
 			lead.Push(item)
 			runErr = lead.Resume(ctx)
-		case <-ctx.Done():
-			runErr = ctx.Err()
+		case <-seizeCtx.Done():
+			runErr = seizeCtx.Err()
 		}
 		if errors.Is(runErr, context.Canceled) {
 			break

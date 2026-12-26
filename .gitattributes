@@ -5,3 +5,5 @@
 *.jpg binary
 *.gob binary
 *.exe binary
+# Exact copies of published modules: never change a byte.
+third_party/enetx/http*/** -text

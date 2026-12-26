@@ -19,7 +19,9 @@ import (
 	"parrier/internal/agent"
 	"parrier/internal/android"
 	"parrier/internal/config"
+	"parrier/internal/report"
 	"parrier/internal/tui"
+	"parrier/internal/web"
 )
 
 func main() {
@@ -29,6 +31,9 @@ func main() {
 func run(args []string) int {
 	if len(args) > 0 && args[0] == "chat" {
 		return tui.Run(args[1:])
+	}
+	if len(args) > 0 && args[0] == "web" {
+		return web.Main(args[1:], agent.Version)
 	}
 	if len(args) > 0 && (args[0] == "android" || args[0] == "devices") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -91,6 +96,15 @@ func run(args []string) int {
 	}
 	if strings.TrimSpace(scanMode) == "" && strings.TrimSpace(resumeDir) == "" {
 		scanMode = "quick"
+	}
+	// A resume keeps the mode the run started with.
+	if strings.TrimSpace(scanMode) == "" {
+		rec, err := report.ReadRunRecord(resumeDir)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "parrier: resume requires a readable run.json in %s: %v\n", resumeDir, err)
+			return 1
+		}
+		scanMode = rec.ScanMode
 	}
 
 	settings, err := config.Load(os.Getenv)

@@ -98,7 +98,7 @@ func TestReleaseVersionPinsAgree(t *testing.T) {
 		}
 		if d.IsDir() {
 			switch d.Name() {
-			case ".git", "node_modules", "dist", "parrier_runs", "targets":
+			case ".git", "node_modules", ".next", "dist", "parrier_runs", "targets":
 				return filepath.SkipDir
 			}
 			return nil

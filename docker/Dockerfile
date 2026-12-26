@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Parrier runs as two containers:
-#   parrier        the TUI, CLI, engine, and Android tooling. It never sees the
+#   parrier        the TUI, CLI, dashboard, engine, and Android tooling. It never sees the
 #                  Docker socket.
 #   docker-proxy   the only process with a socket mount. It exposes a narrow,
 #                  allowlisted Docker API to Parrier.
@@ -12,6 +12,7 @@ ARG GO_IMAGE=golang:1.27-bookworm
 ARG RUNTIME_IMAGE=debian:bookworm-slim
 ARG DOCKER_CLI_IMAGE=docker:28-cli
 ARG NODE_IMAGE=node:24-alpine
+ARG CLOUDFLARED_IMAGE=cloudflare/cloudflared:2026.12.2
 
 # Frida is split across three places: the host Python module, the JS agent
 # packages, and the frida-server binary pushed to the device. They must match.
@@ -23,10 +24,21 @@ ARG FRIDA_VERSION=17.10.1
 FROM ${GO_IMAGE} AS godeps
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY third_party third_party
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 
+# The dashboard's static files, embedded in the binary.
+FROM ${NODE_IMAGE} AS build-web
+WORKDIR /web
+ENV NEXT_TELEMETRY_DISABLED=1
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web ./
+RUN npm run build
+
 FROM godeps AS build-parrier
+COPY --from=build-web /web/out internal/web/assets/app
 ARG VERSION=0.1.0-dev
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -52,6 +64,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # The CLI binary used by Parrier to drive the host daemon through the proxy.
 FROM ${DOCKER_CLI_IMAGE} AS dockercli
+
+# Opens the dashboard from elsewhere when the operator turns the tunnel on.
+FROM ${CLOUDFLARED_IMAGE} AS cloudflared
 
 # frida-java-bridge and frida-objc-bridge are loaded by driver.py through
 # frida.Compiler. Bundle them so the runtime needs neither Node nor registry
@@ -101,12 +116,13 @@ RUN apt-get update \
  && mkdir -p /home/parrier/.parrier /home/parrier/.cache /runs /targets \
  && chown -R parrier:parrier /home/parrier /runs
 COPY --from=dockercli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=cloudflared /usr/local/bin/cloudflared /usr/local/bin/cloudflared
 COPY --from=build-parrier /out/parrier /usr/local/bin/parrier
 COPY --from=frida-agent /agent/node_modules /opt/parrier/frida-agent/node_modules
 COPY --from=build-frodo /out/frodo /usr/local/bin/frodo
 COPY --from=build-frodo /out/frodo.db /opt/parrier/frodo.db
 COPY skills /opt/parrier/skills
-RUN docker --version && parrier --version && adb version >/dev/null \
+RUN docker --version && parrier --version && cloudflared --version && adb version >/dev/null \
  && frodo help >/dev/null && test -s /opt/parrier/frodo.db \
  && test "$(/opt/venv/bin/python -c 'import frida; print(frida.__version__)')" = "${FRIDA_VERSION}"
 ENV PATH=/opt/venv/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \

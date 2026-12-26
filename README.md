@@ -88,6 +88,30 @@ To run from source instead, clone the repo and use `./parrier.sh build` then
 
 ---
 
+## Dashboard
+
+```bash
+parrier web                  # start it, then open http://localhost:8787
+parrier web stop             # stop it, and the scans it is running
+parrier web logs             # what it is doing
+parrier web reset-password   # forget the password
+```
+
+Several scans at once, their agents live, approvals, reports, and settings for models,
+roles, proxies and Discord, Slack or Telegram messages. The first visit sets the password,
+and only counts from `localhost`. After a reboot, run `parrier web` again.
+
+To use it from another machine:
+
+- **SSH:** `ssh -L 8787:127.0.0.1:8787 user@host`, then open `http://localhost:8787`.
+- **Cloudflare Tunnel:** Settings, Remote access. No account needed for a quick tunnel.
+- **Tailscale:** `tailscale serve 8787` on the host, and add its name to the allowed host
+  names in the same place.
+
+Whoever gets in controls Parrier, so set the password before you open it to a network.
+
+---
+
 ## Command line
 
 ```bash
@@ -192,6 +216,9 @@ container. All options are in [`internal/config/config.go`](internal/config/conf
 | `PARRIER_PRIVACY` | `mask` hides hosts, emails and IPs from the model |
 | `PARRIER_TARGET_ALLOW` `PARRIER_TARGET_BANS` | Scope |
 | `PARRIER_APPROVAL_POLICY` | JSON, e.g. `{"mode":"supervised"}`; modes `auto` `supervised` `manual` |
+| `PARRIER_WEB_PORT` `PARRIER_WEB_BIND` | Dashboard port (`8787`) and the address it is published on (`127.0.0.1`) |
+| `PARRIER_WEB_ALLOWED_HOSTS` | Extra host names the dashboard answers to, separated by commas |
+| `PARRIER_WEB_MAX_RUNS` | Dashboard scans at the same time (`2`); the rest wait in a queue |
 
 ---
 
@@ -210,6 +237,7 @@ container. All options are in [`internal/config/config.go`](internal/config/conf
 ```bash
 ./parrier.sh dev     # build the working tree and open the console
 make check           # the full quality gate, same as CI
+make web             # build the dashboard's pages into the binary (needs Node)
 ```
 
 Before contributing, read [AGENTS.md](AGENTS.md), [docs/STATE.md](docs/STATE.md) and

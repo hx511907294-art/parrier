@@ -40,7 +40,7 @@ in both modes.
 | `agent_thought_delta` | `agent`, `text` | Streamed piece of the reasoning trace, with the same rules as `agent_message_delta`. Thought deltas arrive before answer deltas of the same reply, and the full `agent_thought` supersedes them. |
 | `agent_stream_reset` | `agent` | Discard the agent's partial answer and thought. Sent when a streamed reply is not kept: the stream failed mid-way and the call is retried, or the reply was discarded (for example a text-only reply that gets re-prompted). Partials that a full event supersedes are not reset. |
 | `tool_call` | `agent`, `tool`, `args` (JSON object) | Emitted for every agent. |
-| `tool_result` | `tool`, `call_id`, `ok`, `summary` (≤300 chars) | `ok` reflects the actual tool result. |
+| `tool_result` | `agent`, `tool`, `call_id`, `ok`, `summary` (≤300 chars) | `ok` reflects the actual tool result. |
 | `finding_recorded` | see below | Rich v2 shape. Emitted for a confirmed finding — `record_finding` creates one directly confirmed. |
 | `finding_lead_recorded` | same shape as `finding_recorded` | `record_lead` filed an unconfirmed finding (`Status=="lead"`). Leads are excluded from `vulnerabilities.json`/CSV/the executive report until confirmed; they are written to `leads.json` for audit. |
 | `finding_status_changed` | `finding_id`, `from`, `to` | A finding's `Status` or `ImpactStatus` transitioned, e.g. `lead`→`confirmed` (via `confirm_finding`), `lead`→`rejected` (via `drop_lead`), `impact:unproven`→`impact:proven`/`impact:not_exploitable` (via `record_impact` or a successful `pursue_finding`). |
@@ -114,7 +114,7 @@ unknown `type` values:
 
 | `type` | Fields | Notes |
 |---|---|---|
-| `decision_requested` | `id`, `agent`, `tool`, `text`/`question`, `options` (decision only), `default` (decision only), `risk` (approval only), `reason` (approval only), `deadline_ms` (decision only) | One per paused interrupt: an approval (`tool` = the gated tool name, `risk` set) or a `request_decision` call (`tool: "request_decision"`, `options`/`default` set). |
+| `decision_requested` | `id`, `agent`, `tool`, `text`/`question`, `options` (decision only), `default` (decision only), `args` (approval only, the redacted arguments as in `tool_call`), `risk` (approval only), `reason` (approval only), `deadline_ms` (decision only) | One per paused interrupt: an approval (`tool` = the gated tool name, `risk` set) or a `request_decision` call (`tool: "request_decision"`, `options`/`default` set). |
 | `decision_resolved` | `id`, `decision`, `scope`, `agent` (who resolved it) | Answers the matching `decision_requested`. |
 
 `agent_steered`, `agent_interrupted`, and `checkpoint_saved` are **not**

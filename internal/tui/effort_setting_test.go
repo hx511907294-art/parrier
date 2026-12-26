@@ -23,7 +23,7 @@ func TestEffortSettingPersistsAndReachesTheRun(t *testing.T) {
 			t.Fatal(err)
 		}
 		last := ""
-		for _, kv := range NewSupervisor(cfg).env() {
+		for _, kv := range NewSupervisor(cfg).Env() {
 			if v, ok := strings.CutPrefix(kv, "PARRIER_REASONING_EFFORT="); ok {
 				last = v
 			}

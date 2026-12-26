@@ -11,10 +11,14 @@ change that makes it false ([rules](../CONTRIBUTING.md#5-keep-the-state-true)).
 
 Specs that are draft, approved or in progress. Each line: spec link · status · owner.
 
-None. The chat control spec is done (see Decisions).
+- [Web dashboard (`parrier web`)](superpowers/specs/2026-12-26-web-dashboard-design.md) · in-progress · ichioda
 
 ## Known issues
 
+- The `github.com/enetx` organization is gone from GitHub (seen 2026-12-26) and the Go
+  module proxy no longer serves its `http`, `http2` and `http3` modules, which
+  `enetx/surf` needs. Exact copies live in [third_party/enetx](../third_party/enetx/README.md).
+  They get no security fixes: move off them when `surf` or a replacement is published.
 - Under Go 1.27, `bytedance/sonic` (via eino) prints a warning and falls back
   to `encoding/json`. Harmless; it goes away when sonic supports 1.27.
 - No linter beyond `go vet`. golangci-lint is deferred until it supports the
@@ -28,6 +32,19 @@ None. The chat control spec is done (see Decisions).
 
 Newest first. One line each: date, decision, why. Link a spec when there is one.
 
+- 2026-12-26: `go.mod` pins `toolchain go1.27.5` (from 1.27.4), and
+  `golang.org/x/net` moved to v0.64.0. Together they fix the seven vulnerabilities
+  that `make vuln` reported.
+- 2026-12-26: The dashboard is a Next.js static export embedded in the Go binary, served
+  by a separate `web` compose service. Go stays buildable without Node through a
+  placeholder page. Live data uses long polling, because quick Cloudflare tunnels do
+  not pass server-sent events ([spec](superpowers/specs/2026-12-26-web-dashboard-design.md)).
+- 2026-12-26: The dashboard's components come from Cloudflare's Kumo (MIT) and its
+  motion from GSAP, which is free but under its own
+  [licence](https://gsap.com/standard-license), not an open source one.
+- 2026-12-26: The first visit from `localhost` sets the dashboard password, with no setup
+  code. The `web` service does not start after a reboot, because `docker-proxy`, which
+  holds the Docker socket, should not either.
 - 2026-12-05: Custom Frida JS is gated on the offline frodo lookups
   (`frida_search`/`frida_get_script`/`frida_api_doc`): refused before a worker's
   first lookup and again after a custom script throws or never fires. Prompt
