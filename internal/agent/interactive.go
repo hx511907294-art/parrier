@@ -120,8 +120,9 @@ func ParseControlLine(line []byte) (OperatorItem, bool, error) {
 // push it and resume the checkpointed loop; a worker steer goes to that worker's
 // inbox; stop_agent cancels that worker's in-flight invocation via the registry;
 // extend raises that worker's live turn ceiling and/or per-agent budget cap.
+// said (may be nil) records each operator message before it is routed.
 // Malformed/unknown lines become a notice and never crash the run.
-func serveLeadControl(ctx context.Context, r io.Reader, ctrl *events.Controller, lead *LeadLoop, workerReg *WorkerRegistry, decisionCh chan OperatorItem, notice func(string)) {
+func serveLeadControl(ctx context.Context, r io.Reader, ctrl *events.Controller, lead *LeadLoop, workerReg *WorkerRegistry, decisionCh chan OperatorItem, said func(agent, text string), notice func(string)) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 64*1024), 4*1024*1024)
 	for scanner.Scan() {
@@ -173,6 +174,13 @@ func serveLeadControl(ctx context.Context, r io.Reader, ctrl *events.Controller,
 				}
 			}
 		case KindSteer:
+			if said != nil {
+				to := item.Agent
+				if item.targetsLead() {
+					to = "lead"
+				}
+				said(to, item.Text)
+			}
 			if item.targetsLead() {
 				ctrl.QueueInstructionFor("lead", item.Text)
 				if wantsPreempt(line) {

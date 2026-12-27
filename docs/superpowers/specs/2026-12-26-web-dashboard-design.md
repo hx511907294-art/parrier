@@ -160,9 +160,15 @@ finding counts, pending decisions). Unknown event types are ignored.
 
 1. **Runs:** the live 3D view, then every run: those needing approval first,
    then running, queued, finished. A "New run" form.
-2. **Run:** header (target, status, spend, controls), 3D view, agent list,
-   transcript, and tabs for findings, coverage and report. Approval requests are
-   pinned on top. A steer box addresses the lead or the selected agent.
+2. **Run:** header (target, status, spend, controls), then open approvals across
+   the full width. Beside the content, while the run is live: the agents, each
+   with its fin and current command, and the findings. The content is in tabs:
+   activity, findings, coverage and report. The activity is a conversation: what the agents say, the tasks the lead gives, the reports the
+   workers hand in, findings, questions and the operator's own messages with
+   whether they were read. The tool calls between them are one line that opens.
+   "Full log" shows every event with the reasoning, and "Find" searches it. The
+   message box picks the agent and can interrupt it. The report lists the full document
+   and one page for each finding.
 3. **Notifications:** what happened, with unread state.
 4. **Settings:** models, roles, proxies, engine, notifications, remote access,
    password.
@@ -170,14 +176,16 @@ finding counts, pending decisions). Unknown event types are ignored.
 
 ### The 3D view
 
-Each run is a target in open water and its agents are fins circling it. Every
-visual property states a fact, nothing is decoration:
+Small voxel fins in the style of the login picture: one in the row of every agent
+at work on the run page, one with its name for every live run on the overview.
 
-- radius is the role: recon far out, exploit close, validation closest;
-- speed is recent activity, and a paused run stands still;
-- amber means the agent waits for the operator;
-- a shard on the target is a finding, coloured and sized by severity;
-- a finished agent sinks.
+- a ripple is new work, and a paused run stands still;
+- each role has its own shape and colour: the lead the fin of the mark, recon an
+  anglerfish's lantern, exploit a sawfish's blade, validate a whale's tail,
+  report a sailfish's sail, cleanup a crab's claw. Agents of one role differ in
+  hue and in the side they face;
+- amber, pulsing, means the operator has to answer;
+- an agent that ends leaves the row and stays in the list.
 
 Selecting a fin selects the agent. The same facts are in the agent list, so the
 view is hidden from screen readers and dropped when WebGL is missing. With

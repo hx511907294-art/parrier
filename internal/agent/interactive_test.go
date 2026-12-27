@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -110,7 +111,7 @@ func TestServeLeadControlStopAgent(t *testing.T) {
 	notice := func(s string) { mu.Lock(); notices = append(notices, s); mu.Unlock() }
 
 	line := strings.NewReader(`{"type":"stop_agent","agent":"recon"}` + "\n")
-	serveLeadControl(context.Background(), line, ctrl, nil, reg, make(chan OperatorItem), notice)
+	serveLeadControl(context.Background(), line, ctrl, nil, reg, make(chan OperatorItem), nil, notice)
 
 	if err := <-errCh; !errors.Is(err, context.Canceled) {
 		t.Fatalf("invocation err=%v, want context.Canceled", err)
@@ -136,7 +137,7 @@ func TestServeLeadControlExtendDelivers(t *testing.T) {
 	notice := func(s string) { notices = append(notices, s) }
 
 	line := strings.NewReader(`{"type":"extend","agent":"exploit","turns":20}` + "\n")
-	serveLeadControl(context.Background(), line, ctrl, nil, reg, make(chan OperatorItem), notice)
+	serveLeadControl(context.Background(), line, ctrl, nil, reg, make(chan OperatorItem), nil, notice)
 
 	if len(notices) != 1 || !strings.Contains(notices[0], "extend delivered") || !strings.Contains(notices[0], "turn_limit=20") {
 		t.Fatalf("notices=%v, want one extend-delivered notice with turn_limit=20", notices)
@@ -168,7 +169,7 @@ func TestStaleDecisionDoesNotBlockControls(t *testing.T) {
 	in := strings.NewReader(`{"type":"decision","id":"op-stale","decision":"approve"}` + "\n" + `{"type":"seize"}` + "\n")
 	done := make(chan struct{})
 	go func() {
-		serveLeadControl(context.Background(), in, ctrl, nil, nil, make(chan OperatorItem, decisionBuffer), func(string) {})
+		serveLeadControl(context.Background(), in, ctrl, nil, nil, make(chan OperatorItem, decisionBuffer), nil, func(string) {})
 		close(done)
 	}()
 	select {
@@ -187,7 +188,7 @@ func TestDecisionQueueFullIsDropped(t *testing.T) {
 	ch <- OperatorItem{ID: "x"}
 	var notices []string
 	in := strings.NewReader(`{"type":"decision","id":"op-1","decision":"approve"}` + "\n" + `{"type":"pause"}` + "\n")
-	serveLeadControl(context.Background(), in, ctrl, nil, nil, ch, func(s string) { notices = append(notices, s) })
+	serveLeadControl(context.Background(), in, ctrl, nil, nil, ch, nil, func(s string) { notices = append(notices, s) })
 	if len(notices) != 1 || !strings.Contains(notices[0], "decision op-1 ignored") {
 		t.Fatalf("notices=%v", notices)
 	}
@@ -217,7 +218,7 @@ func TestDecisionBeforeWaitStillApplies(t *testing.T) {
 func runControl(t *testing.T, ctrl *events.Controller, reg *WorkerRegistry, lines ...string) []string {
 	t.Helper()
 	var notices []string
-	serveLeadControl(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"), ctrl, nil, reg, make(chan OperatorItem, decisionBuffer), func(s string) { notices = append(notices, s) })
+	serveLeadControl(context.Background(), strings.NewReader(strings.Join(lines, "\n")+"\n"), ctrl, nil, reg, make(chan OperatorItem, decisionBuffer), nil, func(s string) { notices = append(notices, s) })
 	return notices
 }
 
@@ -323,5 +324,16 @@ func TestLeadMessageWhilePausedDeliveredOnce(t *testing.T) {
 	}
 	if got := ctrl.TakeInstructionsFor("lead"); len(got) != 0 {
 		t.Fatalf("second=%v", got)
+	}
+}
+
+// The log is the only place a second viewer can read what the operator said.
+func TestOperatorMessagesAreRecorded(t *testing.T) {
+	ctrl := events.NewController(events.ControllerHooks{})
+	var got []string
+	in := strings.NewReader(`{"type":"instruction","text":"a"}` + "\n" + `{"type":"steer","agent":"recon-2","text":"b"}` + "\n" + `{"type":"pause"}` + "\n")
+	serveLeadControl(context.Background(), in, ctrl, nil, nil, make(chan OperatorItem), func(agent, text string) { got = append(got, agent+":"+text) }, nil)
+	if want := []string{"lead:a", "recon-2:b"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }

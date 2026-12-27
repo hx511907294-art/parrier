@@ -4,7 +4,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { RED, ROUND, shark, sharkAt, ship, swell, type Voxel } from "@/lib/hunt";
-import type { SceneMode } from "./sea";
+import type { SceneMode } from "./stage";
 
 type Clock = { t: number };
 type Look = { low: string; high: string; shadow: string; dark: string; light: string; red: string };

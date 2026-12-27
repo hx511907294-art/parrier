@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { applyLines, argLine, emptyView, KEEP, tree, type Ev } from "./run.ts";
+import { severityRank } from "./api.ts";
+import { applyLines, argLine, blocks, emptyView, KEEP, lastCalls, sumUp, tree, verb, type Ev } from "./run.ts";
 
 const lines = (...events: Ev[]) => events.map((event, seq) => ({ seq, event }));
 
@@ -58,6 +59,11 @@ test("the view is capped and unknown events are ignored", () => {
   assert.equal(v.dropped, 5);
 });
 
+test("severities sort worst first, unknown last", () => {
+  assert.deepEqual(["odd", "low", "informational", "critical"].toSorted((a, b) => severityRank(a) - severityRank(b)), ["critical", "low", "informational", "odd"]);
+  assert.equal(applyLines(emptyView(), lines({ type: "finding_recorded", id: "A", severity: "Info" })).findings[0].severity, "informational");
+});
+
 test("argLine", () => {
   assert.equal(argLine({ method: "POST", url: "http://t/" }), "POST http://t/");
   assert.equal(argLine({}), "");
@@ -67,4 +73,51 @@ test("argLine", () => {
 test("agents are listed under the agent that started them", () => {
   const agents = [{ name: "lead" }, { name: "a", parent: "lead" }, { name: "b", parent: "lead" }, { name: "a1", parent: "a" }, { name: "x", parent: "gone" }, { name: "p", parent: "q" }, { name: "q", parent: "p" }];
   assert.deepEqual(tree(agents).map((t) => t.agent.name + t.depth), ["lead0", "a1", "a12", "b1", "x0", "p0", "q1"]);
+});
+
+test("steps between messages are joined", () => {
+  const { entries } = applyLines(emptyView(), lines(
+    { type: "run_status_changed", status: "live" },
+    { type: "agent_started", name: "recon" },
+    { type: "tool_call", agent: "recon", tool: "http", call_id: "1" },
+    { type: "tool_result", tool: "http", call_id: "1", ok: false },
+    { type: "tool_call", agent: "exploit", tool: "exec", args: { command: "id" } },
+    { type: "agent_message", agent: "recon", text: "done" },
+    { type: "agent_finished", name: "recon", status: "completed" },
+    { type: "agent_finished", name: "exploit", status: "failed" },
+  ));
+  const b = blocks(entries);
+  assert.deepEqual(b.map((x) => x.steps?.length ?? x.entry?.kind), ["note", 2, "message", 1]);
+  assert.deepEqual(sumUp(b[1].steps!), { what: "http, id", count: 2, failed: 1, agents: ["recon", "exploit"] });
+  assert.equal(sumUp(b[3].steps!).what, "exploit failed");
+  assert.equal(argLine(lastCalls(entries).exploit.args), "id");
+});
+
+test("tasks and reports of workers are said to someone", () => {
+  const { entries } = applyLines(emptyView(), lines(
+    { type: "tool_call", agent: "lead", tool: "spawn_agents", args: { agents: [{ role: "recon", task: "Map it" }, { role: "recon", task: "Read the scripts" }] } },
+    { type: "tool_result", tool: "spawn_agents", ok: true, summary: '{"registered":["recon","recon-2"]}' },
+    { type: "tool_call", agent: "lead", tool: "recon-2", args: {} },
+    { type: "tool_result", tool: "recon-2", ok: true, summary: "worker recon-2 started" },
+    { type: "tool_call", agent: "recon-2", tool: "agent_finish", args: { summary: "Two hosts", open_items: ["/admin"] } },
+  ));
+  assert.deepEqual(entries.slice(1).map((e) => [e.agent, e.to, e.text]), [["lead", "recon-2", "Read the scripts"], ["recon-2", "lead", "Two hosts\n\n**Still open**\n\n- /admin"]]);
+  assert.equal(blocks(entries).length, 3);
+});
+
+test("the operator's messages show whether they were read", () => {
+  const { entries } = applyLines(emptyView(), lines(
+    { type: "operator_message", agent: "lead", text: "a" },
+    { type: "operator_message", agent: "lead", text: "b" },
+    { type: "operator_message", agent: "recon", text: "c" },
+    { type: "agent_message", agent: "control", text: "worker steer not delivered (not running): recon" },
+    { type: "instruction_delivered", agent: "lead", count: 1 },
+  ));
+  assert.deepEqual(entries.filter((e) => e.kind === "operator").map((e) => [e.text, e.fate]), [["a", "read"], ["b", undefined], ["c", "lost"]]);
+  assert.equal(blocks(entries).length, 3);
+});
+
+test("verb names the program", () => {
+  const v = (args: Record<string, unknown>, tool = "exec_command") => verb({ key: "", kind: "tool", agent: "", text: "", tool, args });
+  assert.deepEqual([v({ command: "TOKEN=x sudo timeout 30 /usr/bin/nmap -sV h" }), v({ method: "GET", url: "/" }, "http_request"), v({}, "browser_open")], ["nmap", "GET", "browser open"]);
 });

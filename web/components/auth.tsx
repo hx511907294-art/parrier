@@ -5,7 +5,7 @@ import { useState } from "react";
 import { api } from "@/lib/api";
 import { useReveal } from "@/lib/motion";
 import { Mark } from "./mark";
-import { Hunt } from "./sea";
+import { Hunt } from "./stage";
 import { ErrorText, Input, useAction } from "./ui";
 
 export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => void }) {

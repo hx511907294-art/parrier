@@ -640,6 +640,9 @@ func (s *EventState) Apply(raw json.RawMessage) {
 		// Any call still open at the end is orphaned, not running: keep it
 		// visible as unsettled so the rail is honest.
 
+	case "operator_message":
+		// The console shows its own echo of what the operator sent.
+
 	default:
 		s.pushUnknown(RawLine{Type: ev.Type, Seq: env.Seq, Raw: append(json.RawMessage(nil), raw...)})
 	}

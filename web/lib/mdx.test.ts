@@ -17,6 +17,14 @@ test("known components keep only literal attributes", () => {
   assert.doesNotMatch(html, /onclick|style|evil/i);
 });
 
+test("a block component on one line is not left inside a paragraph", () => {
+  assert.equal(
+    render('Before <Callout title="A">one **two** <Evidence>three</Evidence></Callout> after <Severity level="low" />').replaceAll("\n", ""),
+    '<p>Before </p><callout-block title="A"><p>one <strong>two</strong> </p><evidence-block><p>three</p></evidence-block></callout-block><p> after <severity-block level="low"></severity-block></p>',
+  );
+  assert.equal(render("<Callout>\n\nplain\n\n</Callout>").match(/<p>/g)?.length, 1);
+});
+
 test("nothing is evaluated and other tags are text", () => {
   globalThis.pwned = 0;
   const html = render('Before {globalThis.pwned = 1} after\n\n<script>alert(1)</script>\n\n<constructor />\n\n<img src="http://evil/x" />\n\n{globalThis.pwned = 2}\n\nimport x from "y"\n\nexport const a = 1');

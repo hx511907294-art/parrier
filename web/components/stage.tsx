@@ -1,12 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
+import type { Fin } from "@/lib/fins";
 import { useDark } from "@/lib/theme";
-import type { SeaProps } from "./sea-scene";
 
-const Scene = dynamic(() => import("./sea-scene"), { ssr: false });
-
+const FinsScene = dynamic(() => import("./fins-scene"), { ssr: false });
 const HuntScene = dynamic(() => import("./hunt-scene"), { ssr: false });
 
 const useMedia = (query: string) =>
@@ -66,9 +65,9 @@ export function Stage({ className, scene }: { className: string; scene: (mode: S
   );
 }
 
-/** Live runs as open water: every target is a rock, every agent a fin circling it. The lists beside it say the same. */
-export function Sea({ className, ...props }: Omit<SeaProps, keyof SceneMode> & { className: string }) {
-  return <Stage className={`bg-kumo-canvas ${className}`} scene={(mode) => <Scene {...props} {...mode} />} />;
+/** Draws each fin in the element with its id in data-fin. `cells` must be positioned and hold this too. */
+export function Fins({ fins, cells }: { fins: Fin[]; cells: RefObject<HTMLElement | null> }) {
+  return fins.length > 0 && <Stage className="pointer-events-none absolute inset-0" scene={(mode) => <FinsScene fins={fins} cells={cells} {...mode} />} />;
 }
 
 /** The login picture: a great white hunting small pirate ships. */

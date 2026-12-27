@@ -6,9 +6,10 @@ import { Children, useEffect, useMemo, useState, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
-import { api, errorText, runPath, type Run } from "@/lib/api";
+import { api, errorText, runPath, severityRank, type Run } from "@/lib/api";
+import type { Finding } from "@/lib/run";
 import { safeLink, safeMdx, usesMdx } from "@/lib/mdx";
-import { ErrorText, Select, Severity, Skeleton } from "./ui";
+import { ErrorText, Select, Severity, severityColor, Skeleton } from "./ui";
 
 type Props = { children?: ReactNode; type?: string; title?: string; level?: string; id?: string; severity?: string; cvss?: string; endpoint?: string };
 const tones: Record<string, string> = { warning: "border-medium", danger: "border-critical", success: "border-kumo-success" };
@@ -36,10 +37,10 @@ const parts = {
     return <td>{/^(critical|high|medium|low|informational)$/i.test(text) ? <Severity level={text} /> : children}</td>;
   },
   "callout-block": ({ type = "", title, children }: Props) => (
-    <aside className={`rounded-lg border bg-kumo-base p-4 ${tones[type] ?? "border-kumo-line"}`}>
+    <div role="note" className={`rounded-lg border bg-kumo-base p-4 ${tones[type] ?? "border-kumo-line"}`}>
       {title && <p className="font-semibold">{title}</p>}
       {children}
-    </aside>
+    </div>
   ),
   "severity-block": ({ level }: Props) => <Severity level={level} />,
   "finding-block": ({ id, title, severity, cvss, endpoint, children }: Props) => (
@@ -93,7 +94,7 @@ const names: Record<string, string> = {
 };
 const label = (f: string) => names[f] ?? f.replace("vulnerabilities/", "").replace(/\.md$/, "").replaceAll("-", " ");
 
-export function Report({ run }: { run: Run }) {
+export function Report({ run, findings }: { run: Run; findings: Finding[] }) {
   const [files, setFiles] = useState<string[]>();
   const [file, setFile] = useState("");
   const [text, setText] = useState<string>();
@@ -122,13 +123,25 @@ export function Report({ run }: { run: Run }) {
 
   if (error) return <ErrorText>{error}</ErrorText>;
   if (!files) return <Skeleton className="h-40" />;
-  const docs = files.filter((f) => f.endsWith(".md"));
+  // The full report first, then one page for each finding, the worst first.
+  const about = (f: string) => findings.find((x) => f === `vulnerabilities/${x.id}.md`);
+  const rank = (f: string) => (f.startsWith("vulnerabilities/") ? severityRank(about(f)?.severity) : -1);
+  const docs = files.filter((f) => f.endsWith(".md")).toSorted((a, b) => rank(a) - rank(b));
+  const title = (f: string) => about(f)?.title ?? label(f);
   return (
-    <div className="grid gap-8">
-      <div className="no-print flex flex-wrap items-end gap-3">
+    <div className="grid gap-x-10 gap-y-6 @4xl:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="no-print flex flex-wrap items-end gap-3 @4xl:sticky @4xl:top-0 @4xl:self-start">
         {docs.length > 0 && (
           <>
-            <Select label="Document" className="w-72 max-w-full" value={file} onChange={setFile} options={docs.map((f) => ({ value: f, label: label(f) }))} />
+            <Select label="Document" className="w-72 max-w-full @4xl:hidden" value={file} onChange={setFile} options={docs.map((f) => ({ value: f, label: title(f) }))} />
+            <nav aria-label="Documents" className="hidden w-full gap-0.5 @4xl:grid">
+              {docs.map((f) => (
+                <button key={f} aria-current={f === file ? "page" : undefined} onClick={() => setFile(f)} className={`grid rounded-lg px-3 py-2 text-left hover:bg-kumo-tint ${f === file ? "bg-kumo-tint font-medium" : ""}`}>
+                  <span className="line-clamp-2 [overflow-wrap:anywhere]">{title(f)}</span>
+                  {about(f) && <span className={`text-[13px] font-medium capitalize ${severityColor(about(f)!.severity)}`}>{about(f)!.severity}</span>}
+                </button>
+              ))}
+            </nav>
             <Button icon={Printer} onClick={() => window.print()}>
               Print or PDF
             </Button>

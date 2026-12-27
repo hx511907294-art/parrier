@@ -3,7 +3,7 @@
 import {
   Autocomplete, Badge, Banner, Button, Checkbox, Input as KInput, InputArea, LayerCard, LayerDialog, Radio, Select as KSelect, Switch,
 } from "@cloudflare/kumo";
-import { Check as Tick, WarningCircle } from "@phosphor-icons/react";
+import { Check as Tick, Copy, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useState, type ComponentProps, type InputHTMLAttributes, type ReactNode } from "react";
 import { errorText, type RunState } from "@/lib/api";
 import { useReveal } from "@/lib/motion";
@@ -70,6 +70,21 @@ export function ConfirmButton({ title, about, confirm, onConfirm, children, ...p
       </LayerDialog.Alert>
     </>
   );
+}
+
+/** Missing where the browser gives no clipboard: it does over HTTPS or on this machine only. */
+export function CopyButton({ text, className = "" }: { text: string; className?: string }) {
+  const [copied, setCopied] = useState(false);
+  if (typeof navigator === "undefined" || !navigator.clipboard) return null;
+  const copy = () =>
+    navigator.clipboard.writeText(text).then(
+      () => {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      },
+      () => {},
+    );
+  return <Button size="sm" shape="square" variant="ghost" icon={copied ? Tick : Copy} aria-label={copied ? "Copied" : "Copy"} className={`no-print ${className}`} onClick={copy} />;
 }
 
 type FieldProps = { label: string; hint?: ReactNode; className?: string };

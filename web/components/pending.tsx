@@ -10,7 +10,7 @@ import { useLive } from "./shell";
 import { ErrorText, useAction } from "./ui";
 
 /** One open approval or question, with everything needed to answer it. */
-export function PendingCard({ run, item, showRun }: { run: Run; item: Pending; showRun?: boolean }) {
+export function PendingCard({ run, item, showRun, wide }: { run: Run; item: Pending; showRun?: boolean; wide?: boolean }) {
   const { refresh } = useLive();
   const action = useAction();
   const card = useRef<HTMLDivElement>(null);
@@ -28,7 +28,8 @@ export function PendingCard({ run, item, showRun }: { run: Run; item: Pending; s
 
   return (
     <div ref={card}>
-      <LayerCard className="grid gap-3 px-5 py-4 ring-medium/50!">
+      <LayerCard className={`grid gap-3 px-5 py-4 ring-medium/50! ${wide ? "items-center gap-x-6 lg:grid-cols-[minmax(0,1fr)_auto]" : ""}`}>
+        <div className="grid min-w-0 gap-3">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="flex items-center gap-2 font-semibold">
             {question ? <Question size={18} className="text-medium" aria-hidden /> : <HandPalm size={18} className="text-medium" aria-hidden />}
@@ -43,6 +44,7 @@ export function PendingCard({ run, item, showRun }: { run: Run; item: Pending; s
         </header>
         {body && (question ? <p>{body}</p> : <pre className="max-h-48 overflow-auto rounded-lg bg-kumo-recessed p-3 font-mono text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</pre>)}
         {item.reason && <p className="text-kumo-subtle">{item.reason}</p>}
+        </div>
         {run.owned ? (
           <div className="flex flex-wrap gap-2">
             {question ? (
@@ -66,7 +68,7 @@ export function PendingCard({ run, item, showRun }: { run: Run; item: Pending; s
             )}
           </div>
         ) : (
-          <p className="text-kumo-subtle">Started outside the dashboard. Answer it in the console that started it.</p>
+          <p className={`text-kumo-subtle ${wide ? "lg:max-w-52" : ""}`}>Answer it in the console that started this run.</p>
         )}
         <ErrorText>{action.error}</ErrorText>
       </LayerCard>

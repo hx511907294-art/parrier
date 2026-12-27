@@ -1,5 +1,7 @@
 export type Severity = "critical" | "high" | "medium" | "low" | "informational";
 export const severities: Severity[] = ["critical", "high", "medium", "low", "informational"];
+/** 0 is the worst; anything unknown comes last. */
+export const severityRank = (s = "") => (severities.indexOf(s as Severity) + severities.length + 1) % (severities.length + 1);
 
 export type AgentRow = { name: string; role: string; model?: string; parent?: string; status: string; tool?: string; calls: number };
 export type Pending = {

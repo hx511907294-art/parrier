@@ -3,19 +3,18 @@
 import { Empty, Input, LayerCard, LinkButton, Table, Tabs } from "@cloudflare/kumo";
 import { MagnifyingGlass, Plus } from "@phosphor-icons/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Count } from "@/components/count";
 import { PendingCard } from "@/components/pending";
-import { Sea } from "@/components/sea";
 import { useLive } from "@/components/shell";
+import { Fins } from "@/components/stage";
 import { money, Page, Severity, Skeleton, StateLabel, when } from "@/components/ui";
 import { isLive, runPage, severities, type Run } from "@/lib/api";
+import { runFins } from "@/lib/fins";
 import { useReorder } from "@/lib/motion";
 
 export default function Runs() {
   const { runs, max } = useLive();
-  const router = useRouter();
   if (!runs)
     return (
       <div className="mx-auto grid max-w-7xl gap-4 p-4 md:p-8">
@@ -39,7 +38,7 @@ export default function Runs() {
       }
     >
       <LayerCard data-reveal className="overflow-hidden p-0">
-        {live.length > 0 && <Sea className="h-[36dvh] min-h-60" runs={live.slice(0, 5)} onSelect={(name) => router.push(runPage(name))} />}
+        <LiveRuns runs={live} />
         <Stats runs={runs} live={live} max={max} waiting={pending.length} />
       </LayerCard>
       {pending.length > 0 && (
@@ -54,6 +53,24 @@ export default function Runs() {
       )}
       <RunList runs={runs} />
     </Page>
+  );
+}
+
+/** The table below says the same in text. */
+function LiveRuns({ runs }: { runs: Run[] }) {
+  const cells = useRef<HTMLDivElement>(null);
+  const fins = runFins(runs);
+  if (!fins.length) return null;
+  return (
+    <div ref={cells} aria-hidden className="relative flex flex-wrap justify-center gap-1 p-2">
+      {fins.map((f) => (
+        <Link key={f.id} href={runPage(f.id)} tabIndex={-1} className={`grid w-26 justify-items-center rounded-lg px-1.5 pb-1.5 text-[13px] hover:bg-kumo-tint sm:w-44 ${f.mood === "wait" ? "text-medium" : "text-kumo-subtle"}`}>
+          <span data-fin={f.id} className="h-24 w-full" />
+          <span className="max-w-full truncate">{f.label}</span>
+        </Link>
+      ))}
+      <Fins fins={fins} cells={cells} />
+    </div>
   );
 }
 

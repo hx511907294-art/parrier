@@ -200,6 +200,12 @@ func NewInstructionDelivered(agent string, count int) *Event {
 	return &Event{Type: "instruction_delivered", Agent: agent, Count: &count}
 }
 
+// NewOperatorMessage builds operator_message: what the operator told agent. It
+// comes before the message is queued, so instruction_delivered always follows it.
+func NewOperatorMessage(agent, text string) *Event {
+	return &Event{Type: "operator_message", Agent: agent, Text: text}
+}
+
 // NewAgentMessage builds agent_message.
 func NewAgentMessage(agent, text string) *Event {
 	return &Event{Type: "agent_message", Agent: agent, Text: text}

@@ -1201,7 +1201,9 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// lead steer and decisions drive the LeadLoop (push + resume).
 	decisionCh := make(chan OperatorItem, decisionBuffer)
 	if opts.Stdin != nil {
-		go serveLeadControl(ctx, opts.Stdin, ctrl, lead, workerReg, decisionCh, func(text string) {
+		go serveLeadControl(ctx, opts.Stdin, ctrl, lead, workerReg, decisionCh, func(agent, text string) {
+			emit(events.NewOperatorMessage(agent, text))
+		}, func(text string) {
 			emit(events.NewAgentMessage("control", text))
 		})
 	}

@@ -38,11 +38,34 @@ export function safeMdx() {
         }
         if (node.type.startsWith("mdx")) return [asText(node, source, node.type !== "mdxTextExpression")];
         visit(node);
-        return [node];
+        return node.type === "paragraph" ? lift(node) : [node];
       });
     };
     visit(tree);
   };
+}
+
+const isBlock = (n: Node) => n.type === "component" && n.data?.hName !== "severity-block";
+
+/** A block component written on one line parses as part of a paragraph, where HTML
+ * allows no blocks. This gives it its own place and keeps the text around it. */
+function lift(paragraph: Node): Node[] {
+  const out: Node[] = [];
+  let text: Node[] = [];
+  const flush = () => {
+    if (text.some((n) => n.type !== "text" || n.value?.trim())) out.push({ ...paragraph, children: text });
+    text = [];
+  };
+  for (const n of paragraph.children ?? []) {
+    if (!isBlock(n)) {
+      text.push(n);
+      continue;
+    }
+    flush();
+    out.push({ ...n, children: lift({ type: "paragraph", children: n.children }) });
+  }
+  flush();
+  return out;
 }
 
 function asText(node: Node, source: string, block: boolean): Node {

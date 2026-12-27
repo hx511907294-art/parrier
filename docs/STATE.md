@@ -42,6 +42,8 @@ Newest first. One line each: date, decision, why. Link a spec when there is one.
 - 2026-12-26: The dashboard's components come from Cloudflare's Kumo (MIT) and its
   motion from GSAP, which is free but under its own
   [licence](https://gsap.com/standard-license), not an open source one.
+- 2026-12-26: The engine records what the operator tells an agent as `operator_message`
+  ([EVENTS.md](EVENTS.md)), so every viewer of a run sees both sides of the conversation.
 - 2026-12-26: The first visit from `localhost` sets the dashboard password, with no setup
   code. The `web` service does not start after a reboot, because `docker-proxy`, which
   holds the Docker socket, should not either.

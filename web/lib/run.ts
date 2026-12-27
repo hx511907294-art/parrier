@@ -6,15 +6,19 @@ export type Ev = {
   id?: string; finding_id?: string; title?: string; severity?: string; description?: string; evidence?: string; poc?: string;
   cvss_score?: number; endpoints?: string[]; remediation?: string; from_status?: string; to_status?: string;
   surface?: string; risk_area?: string; outcome?: string; question?: string; decision?: string; scope?: string; risk?: string;
-  spent_usd?: number; elapsed_ms?: number; target?: string;
+  spent_usd?: number; elapsed_ms?: number; target?: string; count?: number;
 };
 export type Line = { seq: number; event: Ev };
 
 export type Entry = {
   key: string;
-  kind: "message" | "thought" | "tool" | "finding" | "lead" | "decision" | "note";
+  kind: "message" | "thought" | "tool" | "finding" | "lead" | "decision" | "note" | "operator";
   agent: string;
   text: string;
+  /** Who it is said to. A call with this is a message: a task given, or a report handed in. */
+  to?: string;
+  /** What became of an operator's message; unset while it waits. */
+  fate?: "read" | "lost";
   tool?: string;
   args?: Record<string, unknown>;
   ok?: boolean;
@@ -40,16 +44,18 @@ export type RunView = {
   usage: Record<string, Usage>;
   /** Answers still being written, by agent. */
   drafts: Record<string, { thought: string; text: string }>;
+  /** What each worker was registered for, used when its call gives no task. */
+  tasks: Record<string, string>;
   n: number;
 };
 
 /** Older entries are dropped from the page; the event log keeps them. */
 export const KEEP = 4000;
 
-export const emptyView = (): RunView => ({ entries: [], dropped: 0, findings: [], coverage: [], usage: {}, drafts: {}, n: 0 });
+export const emptyView = (): RunView => ({ entries: [], dropped: 0, findings: [], coverage: [], usage: {}, drafts: {}, tasks: {}, n: 0 });
 
 const finding = (e: Ev, lead: boolean): Finding => ({
-  id: e.id ?? "", title: e.title ?? "", severity: (e.severity ?? "informational").toLowerCase(), lead,
+  id: e.id ?? "", title: e.title ?? "", severity: (e.severity ?? "informational").toLowerCase().replace(/^info$/, "informational"), lead,
   agent: (e as { agent_name?: string }).agent_name ?? e.agent ?? "", description: e.description ?? "", evidence: e.evidence ?? "",
   poc: e.poc ?? "", cvss: e.cvss_score, endpoints: e.endpoints ?? [], remediation: e.remediation ?? "",
 });
@@ -62,6 +68,7 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
   let coverage = view.coverage;
   const usage = { ...view.usage };
   const drafts = { ...view.drafts };
+  const tasks = { ...view.tasks };
   let n = view.n;
   const add = (e: Omit<Entry, "key">) => entries.push({ key: String(n++), ...e });
   const draft = (agent: string) => drafts[agent] ?? { thought: "", text: "" };
@@ -82,6 +89,10 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
         break;
       case "agent_message":
         if (drafts[agent]) drafts[agent] = { ...draft(agent), text: "" };
+        if (agent === "control") {
+          const lost = /steer not delivered.*: (\S+)$/.exec(e.text ?? "")?.[1];
+          if (lost) settle(entries, lost, "lost");
+        }
         add({ kind: agent === "control" || agent === "engine" ? "note" : "message", agent, text: e.text ?? "" });
         break;
       case "agent_thought":
@@ -98,7 +109,7 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
         add({ kind: "note", agent, text: `${e.name} ${e.status}` });
         break;
       case "tool_call":
-        add({ kind: "tool", agent, text: "", tool: e.tool, args: e.args, id: e.call_id });
+        add({ kind: "tool", agent, text: "", tool: e.tool, args: e.args, id: e.call_id, ...spoken(e, tasks) });
         break;
       case "tool_result": {
         // A call that stops to ask the operator reports an interrupt. It is still
@@ -110,6 +121,7 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
         let i = e.call_id ? entries.findIndex((x) => x.id === e.call_id && open(x)) : -1;
         if (i < 0) i = entries.findIndex(open);
         const result = { ok: e.ok ?? true, result: e.summary ?? "" };
+        if (e.tool === "spawn_agents" && i >= 0) Object.assign(tasks, assigned(entries[i].args, result.result));
         if (i >= 0) entries[i] = { ...entries[i], ...result };
         else add({ kind: "tool", agent, text: "", tool: e.tool, ...result });
         break;
@@ -134,8 +146,14 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
       case "usage_updated":
         usage[agent] = { cost: e.spent_usd ?? 0, elapsed: e.elapsed_ms ?? 0 };
         break;
+      case "operator_message":
+        add({ kind: "operator", agent: "", to: agent, text: e.text ?? "" });
+        break;
+      case "instruction_delivered":
+        for (let left = e.count ?? 1; left > 0; left--) settle(entries, agent, "read");
+        break;
       case "decision_requested":
-        add({ kind: "decision", agent, text: e.question || e.text || "", tool: e.tool, id: e.id });
+        add({ kind: "decision", agent, text: e.question || e.text || "", tool: e.tool, args: e.args, id: e.id });
         break;
       case "decision_resolved":
         entries = entries.map((x) => (x.kind === "decision" && x.id === e.id ? { ...x, result: e.decision } : x));
@@ -152,13 +170,45 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
   }
   const extra = Math.max(0, entries.length - KEEP);
   if (extra) entries = entries.slice(extra);
-  return { entries, dropped: view.dropped + extra, findings, coverage, usage, drafts, n };
+  return { entries, dropped: view.dropped + extra, findings, coverage, usage, drafts, tasks, n };
+}
+
+/** The engine names workers after their role: recon, recon-2, … */
+const worker = /^(recon|exploit|validate|report|cleanup)(-\d+)?$/;
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const list = (title: string, v: unknown) => (Array.isArray(v) && v.length ? `**${title}**\n\n${v.map((x) => `- ${x}`).join("\n")}` : "");
+
+/** Workers do not chat: the lead calls them with a task and they finish with a report. Both are said to someone. */
+function spoken(e: Ev, tasks: Record<string, string>): Pick<Entry, "text" | "to"> | undefined {
+  if (worker.test(e.tool ?? "")) return { to: e.tool, text: str(e.args?.request) || tasks[e.tool!] || "Start your task." };
+  if (e.tool === "agent_finish")
+    return { to: "lead", text: [str(e.args?.summary), str(e.args?.findings), list("Still open", e.args?.open_items), list("Next", e.args?.final_recommendations)].filter(Boolean).join("\n\n") || "Done." };
+}
+
+/** Pairs the names a spawn returned with the tasks it was given, in order. */
+function assigned(args: Record<string, unknown> | undefined, result: string): Record<string, string> {
+  let specs = args?.agents;
+  try {
+    if (typeof specs === "string") specs = JSON.parse(specs);
+  } catch {
+    return {};
+  }
+  if (!Array.isArray(specs)) return {};
+  const names = [...result.matchAll(/"([a-z]+(?:-\d+)?)"/g)].map((m) => m[1]).filter((x) => worker.test(x));
+  return Object.fromEntries(names.map((name, i) => [name, str(specs[i]?.task)]));
+}
+
+/** The oldest waiting message to an agent was read. A lost one is always the newest. */
+function settle(entries: Entry[], to: string, fate: "read" | "lost") {
+  const waits = (x: Entry) => x.kind === "operator" && !x.fate && x.to === to;
+  const i = fate === "read" ? entries.findIndex(waits) : entries.findLastIndex(waits);
+  if (i >= 0) entries[i] = { ...entries[i], fate };
 }
 
 /** One line that says what a tool call does. */
 export function argLine(args?: Record<string, unknown>): string {
   if (!args) return "";
-  for (const k of ["command", "cmd", "url", "target", "query", "task", "path", "title", "name"]) {
+  for (const k of ["command", "cmd", "url", "request", "target", "query", "task", "path", "title", "name"]) {
     const v = args[k];
     if (typeof v === "string" && v) return typeof args.method === "string" ? `${args.method} ${v}` : v;
   }
@@ -184,5 +234,53 @@ export function tree<A extends { name: string; parent?: string }>(agents: A[]): 
   };
   for (const a of agents) if (!a.parent || !names.has(a.parent)) visit(a, 0);
   for (const a of agents) visit(a, 0); // a loop of parents still gets shown
+  return out;
+}
+
+export type Block = { key: string; entry: Entry; steps?: undefined } | { key: string; steps: Entry[]; entry?: undefined };
+
+/** Joins the steps between two things worth reading. A step is a tool call, or a
+ * note about an agent. Messages, findings, questions and run changes stand alone.
+ * Notices of the engine, the call behind a question, and starts and ends that the
+ * task and the report already tell are left to the full log. */
+export function blocks(entries: Entry[]): Block[] {
+  const out: Block[] = [];
+  for (const e of entries) {
+    if (e.tool === "request_decision" && e.kind === "tool") continue;
+    if (e.kind === "note" && (e.agent === "control" || e.agent === "engine" || / (started|completed)$/.test(e.text))) continue;
+    const last = out.at(-1);
+    const step = (e.kind === "tool" && !e.to) || (e.kind === "note" && !!e.agent);
+    if (!step) out.push({ key: e.key, entry: e });
+    else if (last?.steps) last.steps.push(e);
+    else out.push({ key: e.key, steps: [e] });
+  }
+  return out;
+}
+
+/** The program or action behind a call: nmap, GET, browser open. */
+export function verb(e: Entry): string {
+  const command = str(e.args?.command) || str(e.args?.cmd);
+  // Skips what only wraps the program: variables, sudo, a time limit.
+  const word = command.split(/\s+/).find((w, i, all) => !/^(\w+=.*|sudo|env|nohup|time|timeout|-.*|\d+[smh]?)$/.test(w) || i === all.length - 1);
+  if (word) return word.split("/").pop() || word;
+  return str(e.args?.method) || (e.tool ?? "").replaceAll("_", " ");
+}
+
+/** What a closed block of steps says: what ran, how often, who ran it. */
+export function sumUp(steps: Entry[]): { what: string; count: number; failed: number; agents: string[] } {
+  const calls = steps.filter((s) => s.kind === "tool");
+  const what = [...new Set(calls.map(verb))].filter(Boolean);
+  return {
+    what: calls.length ? what.slice(0, 4).join(", ") + (what.length > 4 ? ` and ${what.length - 4} more` : "") : steps.map((s) => s.text).join(", "),
+    count: calls.length,
+    failed: calls.filter((s) => s.ok === false).length,
+    agents: [...new Set((calls.length ? calls : steps).map((s) => s.agent))].filter(Boolean),
+  };
+}
+
+/** The last call of each agent: what it is doing now, or did last. */
+export function lastCalls(entries: Entry[]): Record<string, Entry> {
+  const out: Record<string, Entry> = {};
+  for (const e of entries) if (e.kind === "tool") out[e.agent] = e;
   return out;
 }
