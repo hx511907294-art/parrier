@@ -22,11 +22,11 @@ survives for `--resume`.
 
 ## Workers as tools
 
-Workers are registered with the lead via `adk.NewAgentTool` (`WorkerRegistry
-.Spawn`, `worker_registry.go`), not spawned as background goroutines. A
-worker only exists, and only counts as "active", while the lead is blocked
-inside the tool call that invokes it — `finish_scan` refuses while any such
-call is in flight (`activeChildren`, wired to `WorkerRegistry.InFlight`).
+`spawn_agents` registers each worker with the lead via `adk.NewAgentTool`
+(`WorkerRegistry.Spawn`, `worker_registry.go`) and starts it on its task in the
+background. A worker counts as "active" while a run of it is in flight, and
+`finish_scan` refuses until none is (`activeChildren`, wired to
+`WorkerRegistry.InFlight`).
 
 Naming is the stable identity: the first worker of a role gets the bare role
 name (`recon`), later ones get `recon-2`, `recon-3`, ... (`reserveNameLocked`).
@@ -45,9 +45,10 @@ lifecycle calls issued in one message still completes one at a time per
 agent — a readability/ordering aid, not a correctness requirement, since
 `lifecycle.mu` already makes each call atomic regardless of order.
 
-**Background workers** (`worker_registry.go` `Start`): a lead call to a worker
-(or `pursue_finding`) starts that worker on its own goroutine and runner and
-returns at once. Finished results queue in the registry; the lead collects
+**Background workers** (`worker_registry.go` `Start`): each run has its own
+goroutine and runner. `spawn_agents` starts the first one; calling a worker by
+name afterwards gives it follow-up work on its own history (`pursue_finding`
+does the same for a finding). All return at once. Finished results queue in the registry; the lead collects
 them with `wait_for_workers`, which blocks until at least one worker finishes
 and returns every result ready so far, so the lead acts on a fast worker while
 a slow one is still running. The `[RUN STATE]` block shows running workers and

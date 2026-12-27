@@ -21,7 +21,6 @@ func TestProxyPoolRunAdvertisesFreshToolToLeadAndWorker(t *testing.T) {
 	script := &routingProvider{queues: map[string][]scriptReply{
 		"lead": {
 			{tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"map the target"}]}`}}},
-			{tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"map the target"}`}}},
 			{content: "done"},
 		},
 		"worker": {{tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"mapped it","success":true}`}}}},

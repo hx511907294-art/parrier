@@ -107,8 +107,7 @@ func TestBackgroundRunCollectsFastWorkerWhileSlowRuns(t *testing.T) {
 		{prompt: 100, completion: 5, tools: []scriptTool{{id: "todo", name: "todo", args: `{"action":"add","items":[{"content":"fast track: login form"},{"content":"slow track: admin area"}]}`}}},
 		{prompt: 100, completion: 5, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"` + bgFastTask + `","todo_id":"todo-1"},{"role":"exploit","task":"` + bgSlowTask + `","todo_id":"todo-2"}]}`}}},
 		{prompt: 100, completion: 5, tools: []scriptTool{
-			{id: "inv-fast", name: "recon", args: `{"request":"` + bgFastTask + `"}`},
-			{id: "inv-slow", name: "exploit", args: `{"request":"` + bgSlowTask + `"}`},
+			{id: "roster", name: "list_agents", args: `{}`},
 		}},
 		waitWorkersReply(),
 		// 5: slow worker still in flight; finish_scan refuses.

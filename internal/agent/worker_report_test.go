@@ -22,7 +22,6 @@ func TestWorkerReportIsCappedAndListsFindings(t *testing.T) {
 	script := &routingProvider{queues: map[string][]scriptReply{
 		"lead": {
 			{tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"map it"}]}`}}},
-			{tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"map it"}`}}},
 			waitWorkersReply(),
 			{tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"GET /","risk_area":"auth","outcome":"reported","evidence":"checked"}`}}},
 			finishReply(),

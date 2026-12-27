@@ -121,7 +121,14 @@ export function applyLines(view: RunView, lines: Line[]): RunView {
         let i = e.call_id ? entries.findIndex((x) => x.id === e.call_id && open(x)) : -1;
         if (i < 0) i = entries.findIndex(open);
         const result = { ok: e.ok ?? true, result: e.summary ?? "" };
-        if (e.tool === "spawn_agents" && i >= 0) Object.assign(tasks, assigned(entries[i].args, result.result));
+        if (e.tool === "spawn_agents" && i >= 0) {
+          const given = assigned(entries[i].args, result.result);
+          Object.assign(tasks, given);
+          // The spawn started these workers itself, so no call by name will say
+          // their tasks. Older runs answer "registered" and do make that call.
+          if (result.result.includes('"started":'))
+            entries.splice(i + 1, 0, ...Object.entries(given).map(([to, text]) => ({ key: String(n++), kind: "tool" as const, agent: entries[i].agent, tool: to, to, text, ok: true, result: "" })));
+        }
         if (i >= 0) entries[i] = { ...entries[i], ...result };
         else add({ kind: "tool", agent, text: "", tool: e.tool, ...result });
         break;

@@ -93,6 +93,16 @@ test("steps between messages are joined", () => {
   assert.equal(argLine(lastCalls(entries).exploit.args), "id");
 });
 
+test("a spawn that starts workers says their tasks to them", () => {
+  const { entries } = applyLines(emptyView(), lines(
+    { type: "tool_call", agent: "lead", tool: "spawn_agents", args: { agents: [{ role: "recon", task: "Map it" }, { role: "recon", task: "Read the scripts" }] } },
+    // A started worker can act before the spawn's own result arrives.
+    { type: "tool_call", agent: "recon", tool: "http_request", args: { url: "https://t.example" } },
+    { type: "tool_result", tool: "spawn_agents", ok: true, summary: '{"started":["recon","recon-2"],"next":"Collect results."}' },
+  ));
+  assert.deepEqual(entries.slice(1, 3).map((e) => [e.agent, e.to, e.text]), [["lead", "recon", "Map it"], ["lead", "recon-2", "Read the scripts"]]);
+});
+
 test("tasks and reports of workers are said to someone", () => {
   const { entries } = applyLines(emptyView(), lines(
     { type: "tool_call", agent: "lead", tool: "spawn_agents", args: { agents: [{ role: "recon", task: "Map it" }, { role: "recon", task: "Read the scripts" }] } },

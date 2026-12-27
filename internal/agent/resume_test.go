@@ -75,14 +75,13 @@ func eventSequence(envs []events.Envelope) []uint64 {
 
 func TestResumePreservesFindingsIDsAgentsAndSeq(t *testing.T) {
 	leadSpawn := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"worker task marker recon"}]}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"worker task marker recon"}`}}}
 	workerFinding := scriptReply{prompt: 100, completion: 20, tools: []scriptTool{{id: "wf", name: "record_finding", args: `{"title":"Worker SSI","severity":"high","description":"worker reproduced SSI","evidence":"worker settled marker flag{resume}","cvss_score":8.1}`}}}
 	workerFinish := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"worker settled marker completion","success":true}`}}}
 	leadText := func(i int) scriptReply {
 		return scriptReply{content: "still thinking " + string(rune('0'+i)), prompt: 100, completion: 5}
 	}
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadText(1), leadText(2), leadText(3), leadText(4)},
+		"lead":   {leadSpawn, waitWorkersReply(), leadText(1), leadText(2), leadText(3), leadText(4)},
 		"worker": {workerFinding, workerFinish},
 	}}
 	server := script.server(t)

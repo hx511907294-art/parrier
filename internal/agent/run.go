@@ -970,7 +970,20 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// ask the operator a decision, and run the standalone reviewer. Calling a
 	// worker starts it in the background and returns at once; its result is
 	// collected with wait_for_workers.
-	spawnTool, err := NewSpawnAgentsTool(workerReg, "lead", 0)
+	// setWorkerTodo ticks the lead todo a worker covers (AgentSpec.TodoID). An
+	// unknown id or a write failure is a control notice, never a run failure.
+	setWorkerTodo := func(name, status string) {
+		id := workerReg.TodoID(name)
+		if id == "" {
+			return
+		}
+		if err := shared.SetTodoStatus(workspace.Root, "lead", id, status); err != nil {
+			emit(events.NewAgentMessage("control", fmt.Sprintf("todo %s for worker %s not ticked: %v", id, name, err)))
+		}
+	}
+	spawnTool, err := NewSpawnAgentsTool(workerReg, "lead", 0, func(name string) {
+		setWorkerTodo(name, "in_progress")
+	})
 	if err != nil {
 		return fail("config_error", "spawn tool setup failed: "+err.Error())
 	}
@@ -1120,17 +1133,6 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	store, err := newFileCheckPointStore(filepath.Join(stateDir, "checkpoints"))
 	if err != nil {
 		return fail("config_error", "checkpoint store unavailable: "+err.Error())
-	}
-	// setWorkerTodo ticks the lead todo a worker covers (AgentSpec.TodoID). An
-	// unknown id or a write failure is a control notice, never a run failure.
-	setWorkerTodo := func(name, status string) {
-		id := workerReg.TodoID(name)
-		if id == "" {
-			return
-		}
-		if err := shared.SetTodoStatus(workspace.Root, "lead", id, status); err != nil {
-			emit(events.NewAgentMessage("control", fmt.Sprintf("todo %s for worker %s not ticked: %v", id, name, err)))
-		}
 	}
 	// onWorkerDone runs in a background worker's goroutine when the worker ends.
 	// It records the end the way the synchronous dispatch used to, and returns

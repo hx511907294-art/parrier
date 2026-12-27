@@ -50,9 +50,9 @@ type WorkerInfo struct {
 }
 
 // WorkerRegistry owns worker naming, spawn limits, the shared concurrency
-// semaphore, and the per-worker invokable tool. It does NOT run workers: Spawn
-// registers a worker-as-tool and returns; the parent model invokes it when it
-// chooses, and the semaphore bounds how many run at once.
+// semaphore, and the per-worker invokable tool. Spawn only registers a
+// worker-as-tool; Start runs one invocation in the background, and the
+// semaphore bounds how many run at once.
 type WorkerRegistry struct {
 	factory       WorkerFactory
 	maxTotal      int

@@ -13,19 +13,18 @@ import (
 )
 
 // The production headless path drives the lead through LeadLoop + WorkerRegistry:
-// the lead spawns a worker (registration), invokes it by name (started in the
-// background), collects the completion with wait_for_workers, and finishes.
+// the lead spawns a worker (started in the background), collects the completion
+// with wait_for_workers, and finishes.
 // There is no wait_agents.
 func TestHeadlessWorkerToolPathNoWaitAgents(t *testing.T) {
 	leadSpawn := scriptReply{tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"map it"}]}`}}}
-	leadInvoke := scriptReply{tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"map it"}`}}}
 	leadCoverage := scriptReply{tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"GET /","risk_area":"auth","outcome":"no_issue_found","evidence":"checked"}`}}}
 	leadFinish := finishReply()
 	leadFinal := finalReply()
 	workerFinish := scriptReply{tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"mapped the surface","success":true}`}}}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
+		"lead":   {leadSpawn, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
 		"worker": {workerFinish},
 	}}
 	server := script.server(t)
