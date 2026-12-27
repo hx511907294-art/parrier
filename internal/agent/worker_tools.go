@@ -52,8 +52,9 @@ func newAgentFinishTool(state *workerState, name, role string, lc *lifecycle) (t
 		})
 }
 
-// Lead-facing completion caps. The full completion stays in agents.json and
-// recorded findings stay in the findings store; only the tool text is capped.
+// Lead-facing completion caps. The full completion stays in the worker's saved
+// history and recorded findings stay in the findings store; only the text the
+// lead reads is capped.
 const (
 	completionTextCap = 2000
 	completionListCap = 10
@@ -75,6 +76,23 @@ func capList(items []string) []string {
 		out = append(out, capText(s))
 	}
 	return out
+}
+
+// leadReport is the lead-facing form of a worker's final output: long text
+// capped and the findings it filed listed by id. Output that is not a
+// completion (a plain final text) is only capped.
+func leadReport(out string, findingIDs []string) string {
+	var c WorkerCompletion
+	if err := json.Unmarshal([]byte(out), &c); err != nil || c.Status == "" {
+		return capText(out)
+	}
+	c.FindingIDs = findingIDs
+	c.Summary, c.Findings = capText(c.Summary), capText(c.Findings)
+	c.OpenItems, c.Recommendations = capList(c.OpenItems), capList(c.Recommendations)
+	for i := range c.Technologies {
+		c.Technologies[i].Evidence = capText(c.Technologies[i].Evidence)
+	}
+	return marshalJSON(c)
 }
 
 // AgentSpecList unmarshals either a JSON array of AgentSpec or a JSON-encoded

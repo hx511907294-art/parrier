@@ -864,8 +864,10 @@ func TestE2EGraphWorkerSharesFindingsAndCoverage(t *testing.T) {
 	if !script.hasTool("worker", "agent_finish") {
 		t.Fatal("worker missing agent_finish")
 	}
-	if !script.hasTool("worker", "spawn_agents") {
-		t.Fatal("nested depth 1 worker should receive bounded spawn tools")
+	// Nothing dispatches a worker's own children, so it must not be offered the
+	// tool even below the depth ceiling.
+	if script.hasTool("worker", "spawn_agents") {
+		t.Fatal("worker was offered spawn_agents")
 	}
 
 	evs := parseEvents(t, out.String())

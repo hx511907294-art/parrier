@@ -195,12 +195,10 @@ func workerToolConfig(deps workerFactoryDeps, name string) tools.Config {
 }
 
 // newWorkerFactory returns the WorkerFactory the registry calls for each spawn.
-// It builds one worker's model → tools → lifecycle → agent_finish → optional
-// child spawn → gates → prompt → ChatModelAgent chain, build only;
-// WorkerAgent.Run drives execution. reg is a getter so the closure can reach
-// the registry that is constructed with this very factory.
-func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) WorkerFactory {
-	return func(ctx context.Context, spec AgentSpec, name string, depth int) (*WorkerAgent, error) {
+// It builds one worker's model → tools → lifecycle → agent_finish → gates →
+// prompt → ChatModelAgent chain, build only; WorkerAgent.Run drives execution.
+func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
+	return func(ctx context.Context, spec AgentSpec, name string, _ int) (*WorkerAgent, error) {
 		role := string(spec.Role)
 		configuredModel := configuredWorkerModelFor(deps.settings, role)
 		deps.meter.begin(name, name, configuredModel, time.Now(), role)
@@ -241,17 +239,8 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 			return nil, fmt.Errorf("worker shared_state tool failed: %w", err)
 		}
 		rawTools = append(rawTools, stateTool)
-		// A worker below the depth ceiling may spawn its own children; it is given
-		// the registry-backed spawn_agents tool scoped to itself. Nested children
-		// become callable tools in the registry; wiring the worker's own dispatch
-		// to them is deferred (no acceptance scenario exercises nested invocation).
-		if depth < deps.settings.MaxAgentDepth {
-			spawnTool, err := NewSpawnAgentsTool(reg(), name, depth)
-			if err != nil {
-				return nil, fmt.Errorf("worker spawn tools failed: %w", err)
-			}
-			rawTools = append(rawTools, spawnTool)
-		}
+		// No spawn_agents for workers: only the lead dispatches worker calls, so a
+		// worker's children could never run and would just use up the agent limit.
 
 		var loop *loopState
 		if deps.settings.LoopDetect {

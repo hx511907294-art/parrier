@@ -922,8 +922,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		emit(events.NewAgentMessage("control", "approval policy ignored, using defaults: "+perr.Error()))
 	}
 	// Workers are AgentTools built by the factory and invoked by the lead as
-	// named tools. The factory closure reaches the registry through the getter so
-	// a worker below the depth cap can spawn children.
+	// named tools.
 	factory := newWorkerFactory(workerFactoryDeps{
 		target: info.Original, targetType: info.Type, settings: opts.Settings,
 		workspace: workspace, proxyPool: proxyPool, legacyRegistry: registry,
@@ -932,7 +931,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		privacy: privacyVault, stateDir: stateDir, policy: matrix,
 		identities: identityStore, llmSessionID: runName,
 		dynamicAndroid: dynamicAndroid, dynamicPackage: dynamicPackage, hermesAvailable: hermesAvailable,
-	}, func() *WorkerRegistry { return workerReg })
+	})
 	workerReg = NewWorkerRegistry(factory, opts.Settings.MaxTotalAgents, opts.Settings.MaxConcurrentAgents, opts.Settings.MaxAgentDepth)
 	// agent_started for a worker fires on its first Invoke, not here at
 	// construction: a spawned-but-never-called worker must not appear in the
@@ -1138,7 +1137,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// the lead-facing text that wait_for_workers delivers.
 	onWorkerDone := func(name, out string, err error) string {
 		status := events.AgentCompleted
-		text := out
+		text := leadReport(out, lc.FindingIDsForAgent(name))
 		if err != nil {
 			status = workerExitStatus(err)
 			if errors.Is(err, ErrWorkerNeedsOperator) {

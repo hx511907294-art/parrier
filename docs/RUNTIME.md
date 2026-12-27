@@ -55,7 +55,9 @@ uncollected results; `finish_scan` is refused until both are empty. A worker
 that hits an approval/decision parks on its own checkpoint (giving back its
 concurrency slot) and resumes when the operator's decision is routed to it
 (`ResolveDecision`); with no operator connected it ends as
-`ErrWorkerNeedsOperator`. Workers started by a worker stay synchronous. A run
+`ErrWorkerNeedsOperator`. Only the lead spawns workers; workers have no
+`spawn_agents`. The result text the lead collects is capped per field and lists
+the worker's `finding_ids`; the full report stays in its saved history. A run
 that ends cancels and joins every worker (`Shutdown`). A worker running when
 the process dies is not resumed on `--resume`; the lead calls it again, and
 it continues from its persisted history. Linked todos (`todo_id` on the
