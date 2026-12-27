@@ -188,6 +188,7 @@ func runReviewEino(ctx context.Context, deps reviewerDeps) (ReviewVerdict, error
 	gate.SetCompaction(deps.settings.Compaction)
 	gate.meter = deps.meter
 	gate.agentID = "reviewer"
+	gate.textFeedback = textOnlyFeedbackFor("submit_review")
 	gate.streaming = deps.settings.Stream
 	gate.emit = deps.emit
 	gate.streamMessages = true

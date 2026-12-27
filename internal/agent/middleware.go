@@ -46,10 +46,21 @@ const (
 	engineNote   = "[ENGINE NOTE] "
 )
 
+// textOnlyFeedback is what the lead is told after each text-only reply in a row.
 var textOnlyFeedback = []string{
 	"Your previous reply used no tools. Keep working with tools; terminate via finish_scan when the report is ready.",
 	"Continue with tool calls. File confirmed findings with record_finding and record each assessed surface with record_coverage.",
 	"Terminate now — call finish_scan with the three report sections.",
+}
+
+// textOnlyFeedbackFor is the same for an agent that ends with another tool: only
+// the lead has finish_scan.
+func textOnlyFeedbackFor(finishTool string) []string {
+	return []string{
+		"Your previous reply used no tools. Keep working with tools; end with " + finishTool + " when your task is done.",
+		"Continue with tool calls. A text reply reaches nobody and does not end your work; only " + finishTool + " does.",
+		"Terminate now — call " + finishTool + ".",
+	}
 }
 
 // workersBusyFeedback is the nudge a text-only reply gets while background
@@ -100,6 +111,9 @@ type gateModel struct {
 	// end of the run: the gate asks for wait_for_workers instead.
 	workersBusy func() bool
 	busyHolds   int
+	// textFeedback is the reminder for each text-only reply in a row; one more
+	// reply than it has entries stops the agent.
+	textFeedback []string
 	// loop is shared with this agent's gateTools (nil = detection off).
 	loop *loopState
 	// turns counts model requests for this agent (1-based inside nudge).
@@ -129,7 +143,7 @@ type gateModel struct {
 }
 
 func newGateModel(next model.BaseModel[*schema.Message], ctrl *events.Controller, onResponse func(*schema.Message)) *gateModel {
-	return &gateModel{next: next, ctrl: ctrl, onResponse: onResponse, maxChars: contextMaxChars, compaction: true}
+	return &gateModel{next: next, ctrl: ctrl, onResponse: onResponse, maxChars: contextMaxChars, compaction: true, textFeedback: textOnlyFeedback}
 }
 
 // SetCompaction toggles deterministic history compaction for benchmark
@@ -313,11 +327,11 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 			continue
 		}
 		g.textOnly++
-		if g.textOnly > len(textOnlyFeedback) {
+		if g.textOnly > len(g.textFeedback) {
 			g.recordHistory(input, out)
 			return nil, ErrTextOnlyStop
 		}
-		feedback := textOnlyFeedback[g.textOnly-1]
+		feedback := g.textFeedback[g.textOnly-1]
 		next := append([]*schema.Message(nil), input...)
 		if out != nil && strings.TrimSpace(out.Content) != "" {
 			next = append(next, out)

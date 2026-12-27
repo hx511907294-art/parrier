@@ -279,6 +279,7 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 		gate.SetCompaction(deps.settings.Compaction)
 		gate.meter = deps.meter
 		gate.agentID = name
+		gate.textFeedback = textOnlyFeedbackFor("agent_finish")
 		gate.streaming = deps.settings.Stream
 		gate.emit = deps.emit
 		gate.activity = deps.activity
