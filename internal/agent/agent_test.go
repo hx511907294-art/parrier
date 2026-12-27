@@ -192,7 +192,7 @@ func TestGatedToolSeizeReturnsError(t *testing.T) {
 func TestCompactDeterministicEvidenceAware(t *testing.T) {
 	msgs := []*schema.Message{schema.SystemMessage("system")}
 	for i := 0; i < 40; i++ {
-		msgs = append(msgs, schema.UserMessage(fmt.Sprintf("chatter %d %s", i, strings.Repeat("x", 200))))
+		msgs = append(msgs, schema.AssistantMessage(fmt.Sprintf("chatter %d %s", i, strings.Repeat("x", 200)), nil))
 	}
 	evidence := schema.UserMessage("evidence: response header X-Powered-By leaked version 1.2.3")
 	msgs = append(msgs, evidence)

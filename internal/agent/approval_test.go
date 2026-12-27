@@ -151,19 +151,17 @@ func TestApprovalForbiddenNeverInterrupts(t *testing.T) {
 	var counter int32
 	matrix, _ := NewPolicyMatrix("")
 	gated := NewApprovalTool(recorderTool{name: "exec_command", ran: &counter}, matrix, "lead")
-	// A destructive shell shape classifies FORBIDDEN -> refuse with an error,
-	// never a StatefulInterrupt.
+	// A destructive shell shape classifies FORBIDDEN -> refuse in the tool
+	// result, never a StatefulInterrupt.
 	out, err := gated.InvokableRun(ctx, `{"command":"rm -rf /"}`)
-	if err == nil {
-		t.Fatalf("forbidden call must error, got %q", out)
+	if err != nil {
+		t.Fatalf("forbidden call must not fail the agent: %v", err)
 	}
 	if atomic.LoadInt32(&counter) != 0 {
 		t.Fatal("forbidden call must not execute the tool")
 	}
-	var sig interface{ Error() string }
-	_ = sig
-	if !strings.Contains(err.Error(), "FORBIDDEN") {
-		t.Fatalf("error should name the forbidden class: %v", err)
+	if !strings.Contains(out, "FORBIDDEN") {
+		t.Fatalf("result should name the forbidden class: %q", out)
 	}
 }
 

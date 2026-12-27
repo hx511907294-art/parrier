@@ -123,7 +123,7 @@ which classifies the call by risk via a policy matrix (`policy_matrix.go`):
 | `L0` | Auto-allowed. Most recon/probe/lifecycle tools, GET `http_request`. |
 | `L1` | Needs operator approval in `supervised`/`manual` mode. Write-ish tools: `exec_command`, `proxy_repeat_request`, `session_start`, `session_send`, `identity_replay`, `compare_identities`, `validate_finding`, `recon_graphql`, most `probe_*`. `http_request`/`proxy_repeat_request` escalate L0→L1 dynamically on POST/PUT/PATCH/DELETE. |
 | `L2`/`L3` | Exist in the type system for operator overrides; `frida_attach`/`frida_spawn_hook`/`frida_enumerate` ship as L2 (dynamic instrumentation). |
-| `FORBIDDEN` | Always refused, never prompts — destructive shell patterns on `exec_command` (`rm -rf /`, `mkfs`, fork bombs, `shutdown`/`reboot`, ...). |
+| `FORBIDDEN` | Always refused, never prompts — destructive shell patterns on `exec_command` (`rm -rf /`, fork bombs, and `mkfs`/`shutdown`/`reboot`/`halt` where the shell would run them). The agent gets the refusal as a tool result and carries on. |
 
 `PARRIER_APPROVAL_POLICY` (JSON `{"mode":...,"tools":{...}}`) picks the mode.
 Default is **`auto`** headless, **`supervised`** when `PARRIER_INTERACTIVE=1`.

@@ -163,9 +163,11 @@ func (t *ApprovalTool) InvokableRun(ctx context.Context, args string, opts ...to
 	risk := t.risk(name, args)
 
 	// Forbidden actions are refused without ever interrupting: no operator
-	// approval makes a destructive/DoS shape a legitimate pentest action.
+	// approval makes a destructive/DoS shape a legitimate pentest action. The
+	// refusal is a tool result, not an error: an error ends the agent, and the
+	// lead's ends the run.
 	if risk == RiskForbidden {
-		return "", fmt.Errorf("refused: %q is classified FORBIDDEN (destructive/DoS) and will not be run", name)
+		return fmt.Sprintf("ERROR: refused: %q is classified FORBIDDEN (destructive/DoS) and will not be run. Do not retry this call; use a non-destructive check or move on.", name), nil
 	}
 
 	// Resume path: this tool was part of a prior interruption.

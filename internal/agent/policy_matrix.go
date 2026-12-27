@@ -113,12 +113,24 @@ var writeHTTPMethods = map[string]bool{
 	"POST": true, "PUT": true, "PATCH": true, "DELETE": true,
 }
 
+// commandStart is where a shell expects a program name: the start, after a
+// separator or `sh -c` quote, and past any wrapper that runs its argument.
+// Matching power and mkfs commands only there keeps `curl /api/reboot` legal.
+//
+// ponytail: a pattern, not a shell parser, so a quoted `|` or `(` can still
+// match. The sandbox is the real boundary; parse the command if that bites.
+const commandStart = `(?:^|[;&|\n({` + "`" + `]|\b(?:ba|z|da)?sh\s+-[a-z]*c\s+["'])\s*` +
+	`(?:(?:sudo|doas|nohup|exec|eval|env|time|xargs|then|do|else|systemctl|\w+=\S*|timeout\s+\S+|ssh(?:\s+-\w\s+\S+|\s+-\S+)*\s+[^-\s]\S*)` +
+	`(?:\s+-[ugpnh]\s+\S+|\s+-\S+|\s+\w+=\S*)*\s+["']?)*` +
+	`(?:[\w./-]*/)?`
+
 // destructiveShell matches shell command shapes that destroy data or deny
 // service on the target/host. These are refused outright regardless of the
 // tool's base class, because no amount of operator approval makes a `rm -rf /`
 // or a fork bomb a legitimate pentest action.
 var destructiveShell = regexp.MustCompile(
-	`(?i)(\brm\s+-rf\s+/(?:\s|$)|\bmkfs\b|\bdd\s+if=.*of=/dev/|:\(\)\s*\{\s*:\|:&\s*\}|\bshutdown\b|\breboot\b|\bhalt\b|>\s*/dev/sd|\bchmod\s+-R\s+0*\s+/)`,
+	`(?i)(\brm\s+-rf\s+/(?:\s|$)|\bdd\s+if=.*of=/dev/|:\(\)\s*\{\s*:\|:&\s*\}|>\s*/dev/sd|\bchmod\s+-R\s+0*\s+/|` +
+		commandStart + `(?:mkfs(?:\.\w+)?|shutdown|reboot|halt)(?:$|[\s;&|)}"'` + "`" + `]))`,
 )
 
 // PolicyMatrix classifies a (tool, args) pair into a Risk. It is pure and lives

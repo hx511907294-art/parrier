@@ -649,7 +649,7 @@ const (
 
 // pollingTools are legitimately called again with identical arguments.
 var pollingTools = map[string]bool{
-	"wait_agents": true, "session_read": true, "session_list": true, "proxy_status": true,
+	"wait_for_workers": true, "session_read": true, "session_list": true, "proxy_status": true,
 }
 
 // loopState is one agent's sliding window of dispatch hashes plus the one-shot
@@ -897,8 +897,9 @@ func elideOldToolResults(messages []*schema.Message, tailStart int) []*schema.Me
 	return out
 }
 
-// keepMessage is the evidence-aware retention rule. Text-only chatter is
-// droppable; anything carrying tool calls/results or evidence markers is not.
+// keepMessage is the evidence-aware retention rule. The agent's own text-only
+// chatter is droppable; user turns and anything carrying tool calls/results or
+// evidence markers are not.
 func keepMessage(msg *schema.Message) bool {
 	if msg == nil {
 		return false
@@ -908,6 +909,11 @@ func keepMessage(msg *schema.Message) bool {
 	}
 	if strings.HasPrefix(strings.TrimSpace(msg.Content), compactMarker) {
 		return false
+	}
+	// The task and the operator's steers. A steer to the lead has no prefix, so
+	// the role is the only reliable mark.
+	if msg.Role == schema.User {
+		return true
 	}
 	lower := strings.ToLower(msg.Content)
 	for _, marker := range []string{
