@@ -87,10 +87,10 @@ type Settings struct {
 	Effort       Effort
 	RunName      string
 	OutputDir    string
-	// Objective is an optional regex one recorded finding must match before
+	// Objective is an optional regex one confirmed finding must match before
 	// finish_scan may end the run. Empty means no objective gate.
 	Objective string
-	// ObjectiveStop ends the run as soon as a recorded finding matches
+	// ObjectiveStop ends the run as soon as a confirmed finding matches
 	// Objective, skipping the coverage/review gates. Off by default (the CLI
 	// --objective keeps gate-only semantics); the TUI /objective turns it on.
 	ObjectiveStop bool

@@ -40,6 +40,9 @@ type lifecycle struct {
 	// nil (the default) means none.
 	uncollected func() int
 
+	// instruction is the operator's prose instruction for the whole run. Set
+	// before any agent is built, then only read.
+	instruction      string
 	objectivePattern string
 	objective        *regexp.Regexp
 	objectiveEmitted bool
@@ -144,12 +147,7 @@ func (l *lifecycle) RestoreState(findings []report.Finding, entries []report.Cov
 	if nextFinding > l.nextFinding {
 		l.nextFinding = nextFinding
 	}
-	if l.objective != nil {
-		if f, ok := l.matchLocked(); ok {
-			l.objectiveEmitted = true
-			l.objectiveFindingID = f.ID
-		}
-	}
+	l.meetObjectiveLocked()
 }
 
 // NextFinding is the next durable vuln id number (already allocated ids are
@@ -302,7 +300,6 @@ func (l *lifecycle) recordFinding(agentName string, args recordFindingArgs, newS
 	oldFindings := append([]report.Finding(nil), l.findings...)
 	oldNext := l.nextFinding
 	var id string
-	var matchedID string
 	merged := false
 	verb := "recorded"
 	if strings.TrimSpace(args.ID) != "" {
@@ -364,13 +361,6 @@ func (l *lifecycle) recordFinding(agentName string, args recordFindingArgs, newS
 			verb = "merged"
 		}
 	}
-	if l.objective != nil && !l.objectiveEmitted {
-		if f, ok := l.matchLocked(); ok {
-			l.objectiveEmitted = true
-			l.objectiveFindingID = f.ID
-			matchedID = f.ID
-		}
-	}
 	l.mutations++
 	l.touchLocked(agentName, id)
 	if i := l.findingIndexLocked(id); i >= 0 {
@@ -381,6 +371,7 @@ func (l *lifecycle) recordFinding(agentName string, args recordFindingArgs, newS
 		l.mu.Unlock()
 		return "", err
 	}
+	matchedID := l.meetObjectiveLocked()
 	stored := l.findByIDLocked(id)
 	l.mu.Unlock()
 
@@ -391,10 +382,7 @@ func (l *lifecycle) recordFinding(agentName string, args recordFindingArgs, newS
 			l.emitFinding(*stored)
 		}
 	}
-	if matchedID != "" {
-		l.emit(events.NewObjectiveMet(l.objectivePattern, matchedID))
-		l.stopForObjective(matchedID)
-	}
+	l.announceObjective(matchedID)
 	if merged {
 		return fmt.Sprintf("merged duplicate into finding %s", id), nil
 	}
@@ -826,11 +814,13 @@ func (l *lifecycle) ConfirmFinding(agentName string, args confirmFindingArgs) (s
 		l.mu.Unlock()
 		return "", err
 	}
+	matchedID := l.meetObjectiveLocked()
 	stored := l.findings[idx]
 	l.mu.Unlock()
 
 	l.emitFinding(stored)
 	l.emit(events.NewFindingStatusChanged(id, "lead", "confirmed"))
+	l.announceObjective(matchedID)
 	return fmt.Sprintf("confirmed finding %s", id), nil
 }
 
@@ -991,12 +981,40 @@ func (l *lifecycle) RecordValidation(id, by, transcript string, reproduced bool)
 	return nil
 }
 
-// matchLocked returns the first current finding matching the objective regex.
+// meetObjectiveLocked marks the objective met the first time a confirmed finding
+// matches it and returns that finding's id; "" otherwise.
+func (l *lifecycle) meetObjectiveLocked() string {
+	if l.objectiveEmitted {
+		return ""
+	}
+	f, ok := l.matchLocked()
+	if !ok {
+		return ""
+	}
+	l.objectiveEmitted, l.objectiveFindingID = true, f.ID
+	return f.ID
+}
+
+// announceObjective reports a match found by meetObjectiveLocked. Call it
+// without l.mu, after the finding's own events.
+func (l *lifecycle) announceObjective(findingID string) {
+	if findingID == "" {
+		return
+	}
+	l.emit(events.NewObjectiveMet(l.objectivePattern, findingID))
+	l.stopForObjective(findingID)
+}
+
+// matchLocked returns the first confirmed finding matching the objective regex.
+// A lead is unproven and a rejected one is disproven; neither counts.
 func (l *lifecycle) matchLocked() (report.Finding, bool) {
 	if l.objective == nil {
 		return report.Finding{}, false
 	}
 	for _, f := range l.findings {
+		if f.EffectiveStatus() != "confirmed" {
+			continue
+		}
 		for _, s := range []string{f.ID, f.Title, f.Description, f.Evidence, f.POCDescription} {
 			if l.objective.MatchString(s) {
 				return f, true
@@ -1314,7 +1332,7 @@ func (l *lifecycle) Finish(args finishScanArgs) (string, error) {
 		if _, ok := l.matchLocked(); !ok {
 			pattern := l.objectivePattern
 			l.mu.Unlock()
-			return "", fmt.Errorf("objective not met yet: no finding matches /%s/. Keep working — record the finding with record_finding (id/title/description/evidence/poc) once you obtain it.", pattern)
+			return "", fmt.Errorf("objective not met yet: no confirmed finding matches /%s/. Keep working — record the finding with record_finding (id/title/description/evidence/poc) once you obtain it, or confirm_finding the lead that proves it.", pattern)
 		}
 	}
 	var missing []string
@@ -1467,6 +1485,14 @@ func cleanTitle(title string) string {
 	}, title)), " ")
 }
 
+// SetInstruction stores the operator's instruction for the run state and the
+// worker and reviewer prompts. Call it before any agent is built.
+func (l *lifecycle) SetInstruction(text string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.instruction = text
+}
+
 // SetRequireReview makes Finish demand a passing review_scan when findings exist.
 func (l *lifecycle) SetRequireReview(v bool) {
 	l.mu.Lock()
@@ -1583,6 +1609,10 @@ func (l *lifecycle) profileClassesLocked() []string {
 	return coverageProfileClasses[l.coverageProfile]
 }
 
+// openItemRisk starts the risk area of a row made from a worker's or reviewer's
+// open item. Such a row is a note, not a surface.
+const openItemRisk = "worker open item ("
+
 // profileGapsLocked lists every surface×class combo the active profile
 // requires that has no coverage row at all (any outcome, including
 // not_applicable+evidence, counts as covered — see RecordCoverage's
@@ -1599,6 +1629,9 @@ func (l *lifecycle) profileGapsLocked() []string {
 	var surfaces []string
 	seen := map[string]bool{}
 	for _, e := range l.coverage {
+		if strings.HasPrefix(e.RiskArea, openItemRisk) {
+			continue
+		}
 		key := strings.ToLower(e.Surface)
 		if !seen[key] {
 			seen[key] = true
@@ -1679,6 +1712,19 @@ func (l *lifecycle) ConfirmedCount() int {
 	return n
 }
 
+// OpenWork counts what still blocks finish_scan: follow-up rows and open leads.
+func (l *lifecycle) OpenWork() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := len(leadFindingsOf(l.findings))
+	for _, e := range l.coverage {
+		if e.Outcome == "needs_follow_up" {
+			n++
+		}
+	}
+	return n
+}
+
 // RecordOpenItems turns a worker's or reviewer's unresolved items into
 // needs_follow_up coverage rows so the finish gate sees them.
 // Worker open items are capped at maxOpenItemRows open rows across the entire
@@ -1700,7 +1746,7 @@ func (l *lifecycle) RecordOpenItems(agentName, role string, items []string) erro
 		l.mu.Lock()
 		openWorker := 0
 		for _, e := range l.coverage {
-			if e.Outcome == "needs_follow_up" && strings.HasPrefix(e.RiskArea, "worker open item (") {
+			if e.Outcome == "needs_follow_up" && strings.HasPrefix(e.RiskArea, openItemRisk) {
 				openWorker++
 			}
 		}
@@ -1721,7 +1767,7 @@ func (l *lifecycle) RecordOpenItems(agentName, role string, items []string) erro
 			surface = string(r[:200])
 		}
 		if _, err := l.RecordCoverage(agentName, recordCoverageArgs{
-			Surface: surface, RiskArea: "worker open item (" + role + ")", Outcome: "needs_follow_up",
+			Surface: surface, RiskArea: openItemRisk + role + ")", Outcome: "needs_follow_up",
 			Evidence: "open item reported by " + agentName + ": " + item,
 		}); err != nil {
 			return err
@@ -1765,9 +1811,12 @@ func (l *lifecycle) StateBlock() string {
 	}
 	var b strings.Builder
 	b.WriteString("RUN STATE\n")
+	if l.instruction != "" {
+		b.WriteString("operator instruction: " + clip(strings.Join(strings.Fields(l.instruction), " "), 300) + "\n")
+	}
 	if l.objectivePattern != "" {
 		met := "unmet"
-		if l.objectiveEmitted {
+		if _, ok := l.matchLocked(); ok {
 			met = "met"
 		}
 		fmt.Fprintf(&b, "objective /%s/: %s\n", clip(l.objectivePattern, 120), met)
@@ -1782,6 +1831,37 @@ func (l *lifecycle) StateBlock() string {
 		if confirmed > 0 {
 			b.WriteString("stop_when_done: active — if a confirmed finding below already satisfies the operator's goal, call task_done(finding_id, reason) NOW (it ends the run immediately without closing remaining needs_follow_up rows).\n")
 		}
+	}
+	// The block is cut at its end when long, so what blocks the finish comes
+	// before the lists that can fill it.
+	var openLeads, unprovenImpact []string
+	for _, f := range l.findings {
+		switch f.EffectiveStatus() {
+		case "lead":
+			openLeads = append(openLeads, f.ID)
+		case "confirmed":
+			if report.MediumOrAbove(f.Severity) && f.ImpactStatus != "proven" && f.ImpactStatus != "not_exploitable" {
+				unprovenImpact = append(unprovenImpact, f.ID)
+			}
+		}
+	}
+	if len(openLeads) > 0 {
+		b.WriteString("open leads (confirm_finding or drop_lead): " + clip(strings.Join(openLeads, ", "), 300) + "\n")
+	}
+	if len(unprovenImpact) > 0 {
+		b.WriteString("unproven impact (pursue_finding or record_impact not_exploitable): " + clip(strings.Join(unprovenImpact, ", "), 300) + "\n")
+	}
+	if l.requireReview {
+		state := "not needed"
+		if len(l.findings) > 0 {
+			state = "PENDING (call review_scan)"
+			if l.reviewPassed && l.reviewedAt == l.mutations {
+				state = "passed"
+			} else if !l.reviewPending() {
+				state = fmt.Sprintf("waived after %d rejected reviews (issues are follow-up rows)", l.reviewRejects)
+			}
+		}
+		b.WriteString("review required: " + state + "\n")
 	}
 	counts := map[string]int{}
 	classCounts := map[string]int{}
@@ -1859,23 +1939,6 @@ func (l *lifecycle) StateBlock() string {
 			fmt.Fprintf(&b, "  - %s [%s] %s (%s, %s)\n", f.ID, f.Severity, clip(f.Title, 70), v, f.EffectiveStatus())
 		}
 	}
-	var openLeads, unprovenImpact []string
-	for _, f := range l.findings {
-		switch f.EffectiveStatus() {
-		case "lead":
-			openLeads = append(openLeads, f.ID)
-		case "confirmed":
-			if report.MediumOrAbove(f.Severity) && f.ImpactStatus != "proven" && f.ImpactStatus != "not_exploitable" {
-				unprovenImpact = append(unprovenImpact, f.ID)
-			}
-		}
-	}
-	if len(openLeads) > 0 {
-		b.WriteString("open leads (confirm_finding or drop_lead): " + strings.Join(openLeads, ", ") + "\n")
-	}
-	if len(unprovenImpact) > 0 {
-		b.WriteString("unproven impact (pursue_finding or record_impact not_exploitable): " + strings.Join(unprovenImpact, ", ") + "\n")
-	}
 	// The profile section is additive and only appears once a non-light
 	// profile is active, so a run that never sets PARRIER_COVERAGE_PROFILE
 	// (every run before WS6) sees the same StateBlock as before.
@@ -1896,18 +1959,6 @@ func (l *lifecycle) StateBlock() string {
 				fmt.Fprintf(&b, "  …and %d more\n", more)
 			}
 		}
-	}
-	if l.requireReview {
-		state := "not needed"
-		if len(l.findings) > 0 {
-			state = "PENDING (call review_scan)"
-			if l.reviewPassed && l.reviewedAt == l.mutations {
-				state = "passed"
-			} else if !l.reviewPending() {
-				state = fmt.Sprintf("waived after %d rejected reviews (issues are follow-up rows)", l.reviewRejects)
-			}
-		}
-		b.WriteString("review required: " + state + "\n")
 	}
 	out := b.String()
 	if r := []rune(out); len(r) > 2500 {

@@ -290,7 +290,7 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			gate.SetStateBlock(deps.lifecycle.StateBlock)
 		}
 
-		instruction := workerPrompt(deps.target, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture)
+		instruction := workerPrompt(deps.target, deps.lifecycle.instruction, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture)
 		inner, err := NewChatAgent(ctx, BuildConfig{
 			Name: name, Description: "Parrier " + role + " worker",
 			Instruction: instruction, Model: gate, Tools: gated,

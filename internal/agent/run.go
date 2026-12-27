@@ -383,6 +383,17 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// the paths finalize cannot reach (a panic unwinding run()).
 	var deviceProxyTornDown bool
 
+	// resumeStateNow is the one place resume.json is built: every writer replaces
+	// the whole file, so a field missing from one of them would be lost.
+	resumeStateNow := func(nextFinding int) resumeState {
+		return resumeState{
+			StopWhenDone: opts.Settings.StopWhenDone, Objective: objectivePattern, NextFinding: nextFinding,
+			CostComplete: boolPtr(m.isCostComplete()), Effort: string(opts.Settings.Effort),
+			CoverageProfile: opts.Settings.CoverageProfile,
+			BudgetUSD:       floatPtr(opts.Settings.BudgetUSD), MaxTurns: intPtr(opts.Settings.MaxTurns),
+		}
+	}
+
 	finalize := func(recordStatus, finishStatus, exitReason, finishReason, body string, agents []report.ObservedAgent, findings []report.Finding, entries []report.CoverageEntry, code int) (Result, error) {
 		if wd != nil {
 			wd.Stop()
@@ -400,11 +411,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		record.Finish(recordStatus, end)
 		record.LLMUsage = m.usage()
 		if lc != nil {
-			if err := saveResumeState(runDir, resumeState{
-				StopWhenDone: opts.Settings.StopWhenDone, Objective: objectivePattern, NextFinding: lc.NextFinding(),
-				CostComplete: boolPtr(m.isCostComplete()), Effort: string(opts.Settings.Effort),
-				BudgetUSD: floatPtr(opts.Settings.BudgetUSD), MaxTurns: intPtr(opts.Settings.MaxTurns),
-			}); err != nil {
+			if err := saveResumeState(runDir, resumeStateNow(lc.NextFinding())); err != nil {
 				return Result{ExitCode: 1, RunID: runName, RunDir: runDir}, err
 			}
 		}
@@ -547,6 +554,9 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	if len(instructionText) > 200_000 {
 		return fail("config_error", "--instruction is longer than 200000 characters")
 	}
+	savedInstruction := strings.TrimSpace(record.UserInstruction)
+	runText := runInstruction(savedInstruction, instructionText)
+	record.Instruction, record.UserInstruction = runText, runText
 	// Partitioned (standard/deep): the lead has no execution tools (see
 	// tools.leadDrop), so its only path to testing is spawn_agents — name the
 	// flow explicitly, starting with the recon worker whose completion seeds
@@ -566,8 +576,10 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		query = "Resume this engagement. Restored findings, coverage, agent registry and settled history are available. Do not repeat completed agents or recon. Call list_agents to review the roster, continue unfinished work (re-invoke a worker by name to pick up its thread), then finish_scan."
 		// An extension carries a fresh operator instruction: the restored
 		// knowledge answers it, the run does not just replay the old objective.
-		if instructionText != "" {
+		if instructionText != "" && instructionText != savedInstruction {
 			query = "Operator follow-up instruction (authoritative scope and focus): " + instructionText + "\n\n" + query
+		} else if runText != "" {
+			query = "Operator instruction (authoritative scope and focus, unchanged): " + runText + "\n\n" + query
 		}
 	}
 	// The lead agent learns the proxy pool state up front: get_fresh_proxy is
@@ -632,11 +644,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	registry = newAgentRegistry()
 	persist := func(findings []report.Finding, entries []report.CoverageEntry, nextFinding int) error {
 		record.LLMUsage = m.usage()
-		if err := saveResumeState(runDir, resumeState{
-			StopWhenDone: opts.Settings.StopWhenDone, Objective: objectivePattern, NextFinding: nextFinding,
-			CostComplete: boolPtr(m.isCostComplete()), Effort: string(opts.Settings.Effort),
-			BudgetUSD: floatPtr(opts.Settings.BudgetUSD), MaxTurns: intPtr(opts.Settings.MaxTurns),
-		}); err != nil {
+		if err := saveResumeState(runDir, resumeStateNow(nextFinding)); err != nil {
 			return err
 		}
 		// Recall v1 report separation: the customer-facing artifacts
@@ -654,11 +662,12 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return fail("config_error", err.Error())
 	}
+	lc.SetInstruction(runText)
 	lc.SetRequireReview(opts.Settings.RequireReview)
 	lc.SetCoverageProfile(opts.Settings.CoverageProfile)
 	lc.SetObjectiveStop(opts.Settings.ObjectiveStop)
 	// No instruction means no task to be done: the setting is ignored.
-	stopWhenDone := opts.Settings.StopWhenDone && instructionText != ""
+	stopWhenDone := opts.Settings.StopWhenDone && runText != ""
 	lc.SetStopWhenDone(stopWhenDone)
 	if isResume {
 		lc.RestoreState(restoredFindings, restoredCoverage.Entries, resumeDoc.NextFinding)
@@ -941,12 +950,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// invocation is in flight; background workers no longer exist.
 	lc.activeChildren = workerReg.InFlight
 	lc.uncollected = workerReg.PendingCompletions
-	if err := saveResumeState(runDir, resumeState{
-		StopWhenDone: opts.Settings.StopWhenDone, Objective: objectivePattern, NextFinding: lc.NextFinding(),
-		CostComplete: boolPtr(m.isCostComplete()), Effort: string(opts.Settings.Effort),
-		CoverageProfile: opts.Settings.CoverageProfile,
-		BudgetUSD:       floatPtr(opts.Settings.BudgetUSD), MaxTurns: intPtr(opts.Settings.MaxTurns),
-	}); err != nil {
+	if err := saveResumeState(runDir, resumeStateNow(lc.NextFinding())); err != nil {
 		return fail("config_error", "resume state write failed: "+err.Error())
 	}
 	if isResume {
@@ -1095,8 +1099,8 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 			gt.loop = modelWithGates.loop
 		}
 	}
-	// Convergence reminders reuse the orchestrator instruction seam: they are
-	// appended as one extra-context document to the next lead model request.
+	// Convergence reminders are appended to the next lead model request as one
+	// [ENGINE NOTE].
 	modelWithGates.maxTurns = opts.Settings.MaxTurns
 	finishN := newFinishNudger(lc.ObjectiveMatch, func(text string) {
 		emit(events.NewAgentMessage("control", text))
@@ -1109,7 +1113,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		emit(events.NewAgentMessage("control", text))
 	})
 	const dryWorkerThreshold = 2
-	diminishN := newDiminishingReturnsNudger(dryWorkerThreshold, stopWhenDone, lc.ConfirmedCount, func(text string) {
+	diminishN := newDiminishingReturnsNudger(dryWorkerThreshold, stopWhenDone, lc.ConfirmedCount, lc.OpenWork, func(text string) {
 		emit(events.NewAgentMessage("control", text))
 	})
 	modelWithGates.nudge = func(turn, maxTurns int) []string {
@@ -1163,7 +1167,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 			todo = "done"
 		}
 		setWorkerTodo(name, todo)
-		diminishN.RecordWorkerDone()
+		diminishN.RecordWorkerDone(workerReg.Role(name))
 		if err != nil {
 			emit(events.NewAgentMessage("control", text))
 		}

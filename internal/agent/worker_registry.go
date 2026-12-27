@@ -412,6 +412,16 @@ func (r *WorkerRegistry) Total() int {
 	return len(r.order)
 }
 
+// Role returns a worker's role, or "" for an unknown name.
+func (r *WorkerRegistry) Role(name string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info := r.byName[name]; info != nil {
+		return info.Role
+	}
+	return ""
+}
+
 // TodoID returns the lead todo a worker covers, or "" when it has none.
 func (r *WorkerRegistry) TodoID(name string) string {
 	r.mu.Lock()

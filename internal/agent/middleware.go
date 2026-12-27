@@ -39,6 +39,13 @@ var ErrBudgetCap = errors.New("budget cap reached")
 // runtime without rebuilding the agent.
 var ErrAgentTurnLimit = errors.New("agent turn limit reached")
 
+// operatorNote and engineNote mark who is speaking in a user message. The
+// engine's reminders must never read as the operator's words.
+const (
+	operatorNote = "[USER INSTRUCTION] "
+	engineNote   = "[ENGINE NOTE] "
+)
+
 var textOnlyFeedback = []string{
 	"Your previous reply used no tools. Keep working with tools; terminate via finish_scan when the report is ready.",
 	"Continue with tool calls. File confirmed findings with record_finding and record each assessed surface with record_coverage.",
@@ -105,8 +112,7 @@ type gateModel struct {
 	// maxTurns is the same limit Eino enforces via MaxIterations; 0 disables
 	// the turn-reserve reminder.
 	maxTurns int
-	// nudge returns engine reminders for this turn. They ride the same
-	// extra-context document as orchestrator instructions.
+	// nudge returns engine reminders for this turn, sent as one [ENGINE NOTE].
 	nudge func(turn, maxTurns int) []string
 	// inbox is the per-worker operator steer channel. The worker factory wires
 	// it; the lead has no inbox (its steer goes through TurnLoop.Push).
@@ -218,7 +224,7 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 		// Text that arrived since the last request (an interrupt's steer, a
 		// message during a retry) rides the next request.
 		if ops := g.drainOperator(len(in)); len(ops) > 0 {
-			msg := []*schema.Message{schema.UserMessage("[USER INSTRUCTION] " + strings.Join(ops, "\n\n"))}
+			msg := []*schema.Message{schema.UserMessage(operatorNote + strings.Join(ops, "\n\n"))}
 			if g.privacy != nil {
 				msg = maskMessages(msg, g.privacy)
 			}
@@ -302,7 +308,7 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 			} else {
 				next = append(next, schema.AssistantMessage("(empty response)", nil))
 			}
-			next = append(next, schema.UserMessage(workersBusyFeedback))
+			next = append(next, schema.UserMessage(engineNote+workersBusyFeedback))
 			input = Compact(next, g.maxChars)
 			continue
 		}
@@ -318,7 +324,7 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 		} else {
 			next = append(next, schema.AssistantMessage("(empty response)", nil))
 		}
-		next = append(next, schema.UserMessage(feedback))
+		next = append(next, schema.UserMessage(engineNote+feedback))
 		input = Compact(next, g.maxChars)
 	}
 }
@@ -380,20 +386,25 @@ func (g *gateModel) prepare(in []*schema.Message) []*schema.Message {
 			}
 			replay = append(replay, nil)
 			copy(replay[at+1:], replay[at:])
-			replay[at] = schema.UserMessage("[USER INSTRUCTION] " + c.text)
+			replay[at] = schema.UserMessage(operatorNote + c.text)
 		}
 		out = replay
 	}
-	extra := g.drainOperator(len(in))
+	operator := g.drainOperator(len(in))
+	var engine []string
 	if g.nudge != nil {
-		extra = append(extra, g.nudge(g.turns, g.maxTurns)...)
+		engine = append(engine, g.nudge(g.turns, g.maxTurns)...)
 	}
 	if g.loop != nil {
-		extra = append(extra, g.loop.take()...)
+		engine = append(engine, g.loop.take()...)
 	}
-	if len(extra) > 0 {
-		out = append(append([]*schema.Message(nil), out...),
-			schema.UserMessage("[USER INSTRUCTION] "+strings.Join(extra, "\n\n")))
+	for _, extra := range []struct {
+		from  string
+		texts []string
+	}{{engineNote, engine}, {operatorNote, operator}} {
+		if len(extra.texts) > 0 {
+			out = append(append([]*schema.Message(nil), out...), schema.UserMessage(extra.from+strings.Join(extra.texts, "\n\n")))
+		}
 	}
 	if g.compaction {
 		return Compact(out, g.maxChars)
@@ -436,13 +447,13 @@ func (g *gateModel) drainOperator(base int) []string {
 
 // withState appends the pinned [RUN STATE] block to the model-visible request.
 // It runs after Compact (compaction can never drop it) and the result is never
-// recorded as history. RUN STATE and [USER INSTRUCTION] change every turn, so
+// recorded as history. RUN STATE, operator text and engine notes change every turn, so
 // the prompt-cache breakpoint goes on the last history message before them;
 // a breakpoint on the request's last message would never be read back.
 func (g *gateModel) withState(in []*schema.Message) []*schema.Message {
 	out := append([]*schema.Message(nil), in...)
 	for i := len(out) - 1; i >= 0; i-- {
-		if out[i] != nil && !strings.HasPrefix(out[i].Content, "[USER INSTRUCTION]") {
+		if out[i] != nil && !strings.HasPrefix(out[i].Content, operatorNote) && !strings.HasPrefix(out[i].Content, engineNote) {
 			out[i] = llm.CacheBreakpoint(out[i])
 			break
 		}
@@ -547,9 +558,10 @@ func (n *soloWorkNudger) next(turn, maxTurns int) []string {
 }
 
 // diminishingReturnsNudger fires a one-time convergence reminder once at least
-// one confirmed finding exists and `threshold` consecutive completed workers
-// produced no new confirmed findings. Prevents unbudgeted deep runs from
-// spinning indefinitely on secondary variants or low-value follow-ups.
+// one confirmed finding exists, `threshold` consecutive exploit workers produced
+// no new confirmed findings, and no recorded work is open. Prevents unbudgeted
+// deep runs from spinning indefinitely on secondary variants or low-value
+// follow-ups.
 type diminishingReturnsNudger struct {
 	mu            sync.Mutex
 	threshold     int
@@ -558,21 +570,24 @@ type diminishingReturnsNudger struct {
 	lastConfirmed int
 	fired         bool
 	confirmed     func() int
+	openWork      func() int
 	notify        func(string)
 }
 
-func newDiminishingReturnsNudger(threshold int, stopWhenDone bool, confirmed func() int, notify func(string)) *diminishingReturnsNudger {
+func newDiminishingReturnsNudger(threshold int, stopWhenDone bool, confirmed, openWork func() int, notify func(string)) *diminishingReturnsNudger {
 	return &diminishingReturnsNudger{
 		threshold:    threshold,
 		stopWhenDone: stopWhenDone,
 		confirmed:    confirmed,
+		openWork:     openWork,
 		notify:       notify,
 	}
 }
 
 // RecordWorkerDone updates the consecutive-dry-worker streak when a worker ends.
-func (n *diminishingReturnsNudger) RecordWorkerDone() {
-	if n == nil || n.confirmed == nil {
+// Only exploit workers count: the other roles are not sent to find new issues.
+func (n *diminishingReturnsNudger) RecordWorkerDone(role string) {
+	if n == nil || n.confirmed == nil || role != string(RoleExploit) {
 		return
 	}
 	cur := n.confirmed()
@@ -592,8 +607,9 @@ func (n *diminishingReturnsNudger) next(_, _ int) []string {
 	if n == nil {
 		return nil
 	}
+	open := n.openWork != nil && n.openWork() > 0
 	n.mu.Lock()
-	if n.fired || n.lastConfirmed == 0 || n.dryWorkers < n.threshold {
+	if n.fired || open || n.lastConfirmed == 0 || n.dryWorkers < n.threshold {
 		n.mu.Unlock()
 		return nil
 	}
@@ -606,11 +622,11 @@ func (n *diminishingReturnsNudger) next(_, _ int) []string {
 	var msg string
 	if stopWhenDone {
 		msg = fmt.Sprintf(
-			"Convergence check: %d confirmed finding(s) are already filed and the last %d completed workers produced no new findings. Do not spawn redundant workers for secondary variants (such as extra ABIs or minor caveats). If a confirmed finding already satisfies the operator's goal, call task_done(finding_id, reason) NOW; otherwise close remaining coverage and call finish_scan.",
+			"Convergence check: %d confirmed finding(s) are already filed and the last %d exploit workers produced no new findings. Do not spawn redundant workers for secondary variants (such as extra ABIs or minor caveats). If a confirmed finding already satisfies the operator's goal, call task_done(finding_id, reason) NOW; otherwise close remaining coverage and call finish_scan.",
 			confirmed, dry)
 	} else {
 		msg = fmt.Sprintf(
-			"Convergence check: %d confirmed finding(s) are already filed and the last %d completed workers produced no new findings. Do not spawn redundant workers for secondary variants — consolidate your findings, close remaining coverage, and call review_scan / finish_scan.",
+			"Convergence check: %d confirmed finding(s) are already filed and the last %d exploit workers produced no new findings. Do not spawn redundant workers for secondary variants — consolidate your findings, close remaining coverage, and call review_scan / finish_scan.",
 			confirmed, dry)
 	}
 	if notify != nil {

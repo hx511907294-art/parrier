@@ -152,6 +152,21 @@ run" decisions (`decisionStore`, `approval.go`) are **memory-only** in the
 shipped wiring — they do not survive a process restart even though the store
 type supports a JSON path.
 
+## Operator instruction, objective and reminders
+
+- **Instruction**: the operator's text opens the lead's first message, and is in
+  every worker's and the reviewer's prompt (cut at 8000 characters there, with a
+  note). `[RUN STATE]` shows its first 300 characters on every turn. `run.json`
+  keeps it (`user_instruction`), so `--resume` works under it again; new text
+  given on resume goes first and wins where the two conflict.
+- **Objective** (a regex): only a confirmed finding can meet it. An open lead or
+  a rejected one never does, so neither ends a stop-on-objective run.
+- **Reminders** from the engine (turn limit, loops, convergence, text-only
+  replies) are sent as `[ENGINE NOTE]`. `[USER INSTRUCTION]` is operator text only.
+- **Convergence reminder**: sent once, after two exploit workers in a row add no
+  confirmed finding to a run that has one, and only while no follow-up row or
+  lead is open.
+
 ## Recall gates: leads, impact, coverage profile
 
 - **Leads vs. confirmed**: `record_lead` files a finding with `Status=="lead"`
@@ -169,7 +184,8 @@ type supports a JSON path.
   `web-default`, `api-default`, `android` each name a subset of
   vulnerability classes; the gate requires at least one `record_coverage` row
   (any outcome, including `not_applicable` with evidence) for every surface
-  already touched × every class the profile names. It is a *coverage-row*
+  already touched × every class the profile names. Rows made from a worker's
+  or reviewer's open items are notes, not surfaces, and are skipped. It is a *coverage-row*
   gate, not a depth or identity-matrix requirement — it does not by itself
   force `compare_identities` or probe-tool usage, only a recorded coverage
   entry per surface/class pair. Valid values are exactly `light`,

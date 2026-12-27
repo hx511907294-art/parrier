@@ -46,7 +46,7 @@ in both modes.
 | `finding_status_changed` | `finding_id`, `from`, `to` | A finding's `Status` or `ImpactStatus` transitioned, e.g. `lead`→`confirmed` (via `confirm_finding`), `lead`→`rejected` (via `drop_lead`), `impact:unproven`→`impact:proven`/`impact:not_exploitable` (via `record_impact` or a successful `pursue_finding`). |
 | `pursuit_started` | `finding_id`, `worker` | `pursue_finding` handed a confirmed medium+ finding to the worker that owns it (or a fresh `validate`-role worker) to try to prove impact. |
 | `impact_proven` | `finding_id`, `worker` | `pursue_finding`'s invocation ended with the finding's `ImpactStatus` set to `proven`. |
-| `objective_met` | `pattern`, `finding_id` | Once, by the matching finding. |
+| `objective_met` | `pattern`, `finding_id` | Once, by the matching confirmed finding (on recording, or when a matching lead is confirmed). |
 | `task_done` | `finding_id`, `title`, `severity`, `text` | Stop-when-done (`PARRIER_STOP_WHEN_DONE`): the lead called `task_done` citing a confirmed finding; `text` is its one-line reason. Followed by `scan_completed`. |
 | `scan_completed` | `executive_summary`, `methodology`, `technical_analysis` | Emitted when `finish_scan` succeeds. |
 | `coverage_recorded` | `surface`, `risk_area`, `outcome`, `evidence`, `needs_follow_up` | Outcome: `reported`\|`no_issue_found`\|`ruled_out`\|`not_applicable`\|`needs_follow_up`. When `PARRIER_COVERAGE_PROFILE` is not `light`, `finish_scan` requires a row like this for every surface × class the profile names (see [docs/RUNTIME.md](RUNTIME.md)); the event shape itself is unchanged by the profile. |

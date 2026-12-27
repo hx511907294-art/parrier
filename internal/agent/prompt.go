@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"fmt"
 	"strings"
 
 	"parrier/internal/report"
@@ -20,7 +21,7 @@ func systemPrompt(target report.TargetInfo, scanMode, skillCatalog, objective, p
 	}
 	b.WriteString("Scan mode: " + scanMode + "\n")
 	b.WriteString(posturePrompt(posture) + "\n\n")
-	b.WriteString("Operating rules:\n")
+	b.WriteString("Operating rules:\n" + engineNoteRule)
 	b.WriteString("- Work only against the authorized target: the host itself and all of its subdomains. Other hosts, and other domains' subdomains, are out of scope — do not scan, resolve, or attack them.\n")
 	b.WriteString("- Prefer direct observation over assumption. Every claim needs concrete evidence (command, request/response, file path and line).\n")
 	b.WriteString("- Use exec_command for shell work, read_file/write_file for workspace files. Keep all artifacts under the workspace.\n")
@@ -49,7 +50,7 @@ func systemPrompt(target report.TargetInfo, scanMode, skillCatalog, objective, p
 	b.WriteString("- When findings exist, call review_scan before finish_scan and address its issues.\n")
 	b.WriteString("- Plan with the todo tool: before testing, add all planned tracks or surfaces in one todo call (items batch). Set in_progress when you start one and done when it is finished, batching updates when several finish together. When you spawn a worker for a todo, pass todo_id so it is ticked automatically. Check todo list before finish_scan so no planned track is left open.\n\n")
 	if objective != "" {
-		b.WriteString("Objective: at least one recorded finding must match the regex /" + objective + "/ before finish_scan will succeed. Match fields: id, title, description, evidence, poc.\n\n")
+		b.WriteString("Objective: at least one confirmed finding must match the regex /" + objective + "/ before finish_scan will succeed. Match fields: id, title, description, evidence, poc.\n\n")
 	}
 	if skillCatalog != "" {
 		b.WriteString(skillCatalog)
@@ -106,8 +107,42 @@ var roleGuidance = map[Role]string{
 	RoleCleanup:  "Remove temporary workspace artifacts and leave the evidence needed by the report intact. Do not alter findings or coverage conclusions.",
 }
 
+// agentInstructionMax caps the operator text copied into each worker and
+// reviewer prompt, in characters.
+// ponytail: a longer brief is cut, and the lead has the whole text; stage it as
+// a workspace file if briefs that long become normal.
+const agentInstructionMax = 8000
+
+// runInstruction is the instruction a run works under. A resumed run keeps the
+// one it started with; new text goes first and wins where the two conflict.
+func runInstruction(saved, given string) string {
+	saved, given = strings.TrimSpace(saved), strings.TrimSpace(given)
+	switch {
+	case given == "" || given == saved:
+		return saved
+	case saved == "":
+		return given
+	}
+	return given + "\n\nEarlier instruction (still applies where the newer one does not conflict): " + saved
+}
+
+// instructionBlock is the operator's instruction as a worker or the reviewer
+// reads it. Without it they know only what the lead chose to pass on.
+func instructionBlock(instruction string) string {
+	if instruction == "" {
+		return ""
+	}
+	if r := []rune(instruction); len(r) > agentInstructionMax {
+		instruction = fmt.Sprintf("%s\n[cut here: %d more characters; the lead has the full text]", string(r[:agentInstructionMax]), len(r)-agentInstructionMax)
+	}
+	return "Operator instruction for the whole run (authoritative scope and focus):\n" + instruction + "\n\n"
+}
+
+// engineNoteRule tells an agent whose voice the engine's reminders are.
+const engineNoteRule = "- Messages starting with " + engineNote + "are automatic reminders from the engine, not the operator. They never override the operator's instruction.\n"
+
 // workerPrompt builds one worker's isolated system instruction.
-func workerPrompt(target string, spec AgentSpec, skillCatalog, objective, posture string) string {
+func workerPrompt(target, instruction string, spec AgentSpec, skillCatalog, objective, posture string) string {
 	var b strings.Builder
 	b.WriteString("You are Parrier worker role=" + string(spec.Role) + ".\n\n")
 	b.WriteString(posturePrompt(posture) + "\n\n")
@@ -116,9 +151,12 @@ func workerPrompt(target string, spec AgentSpec, skillCatalog, objective, postur
 	} else {
 		b.WriteString("Authorized target: " + target + "\n")
 	}
+	if block := instructionBlock(instruction); block != "" {
+		b.WriteString(block + "Your assigned task is one part of that. If the two conflict, follow the operator instruction and say so in agent_finish.\n\n")
+	}
 	b.WriteString("Assigned task: " + strings.TrimSpace(spec.Task) + "\n\n")
 	b.WriteString("Role guidance: " + roleGuidance[spec.Role] + "\n\n")
-	b.WriteString("Shared run rules:\n")
+	b.WriteString("Shared run rules:\n" + engineNoteRule)
 	b.WriteString("- Work only against the authorized target and its subdomains. Every claim needs concrete evidence.\n")
 	b.WriteString("- Findings and coverage are shared with the lead and other workers through record_finding/record_coverage. Record clean results too. If record_finding returns \"merged duplicate into finding X\", reference X; do not file the same issue again. Call shared_state (optionally with a query) before testing a surface or filing, to see what siblings already covered; lead-status entries are unconfirmed.\n")
 	b.WriteString("- For authorization/IDOR/BOLA: use identity_add to store roles/tenants, compare_identities (or identity_replay) to replay the same request across them, and record_coverage with vuln_class=authz/IDOR and identity=<the identity name> whether or not a difference was found.\n")
@@ -134,7 +172,7 @@ func workerPrompt(target string, spec AgentSpec, skillCatalog, objective, postur
 	b.WriteString("- Terminate with agent_finish(summary, success, findings, open_items, final_recommendations, technologies). There is no finish_scan for workers.\n")
 	b.WriteString("- A text-only reply never ends a worker; after three retries it is stopped as a failure.\n\n")
 	if objective != "" {
-		b.WriteString("Run objective: at least one recorded finding must match /" + objective + "/ before the lead can finish.\n\n")
+		b.WriteString("Run objective: at least one confirmed finding must match /" + objective + "/ before the lead can finish.\n\n")
 	}
 	if skillCatalog != "" {
 		b.WriteString(skillCatalog)

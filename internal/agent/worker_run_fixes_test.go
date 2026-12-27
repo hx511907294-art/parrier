@@ -199,30 +199,30 @@ func TestStateBlockSurfacesTaskDoneWhenConfirmed(t *testing.T) {
 func TestDiminishingReturnsNudger(t *testing.T) {
 	confirmed := 0
 	var notified []string
-	n := newDiminishingReturnsNudger(2, true, func() int { return confirmed }, func(s string) {
+	n := newDiminishingReturnsNudger(2, true, func() int { return confirmed }, func() int { return 0 }, func(s string) {
 		notified = append(notified, s)
 	})
 
 	// No confirmed findings yet -> dry workers do not trigger.
-	n.RecordWorkerDone()
-	n.RecordWorkerDone()
+	n.RecordWorkerDone("exploit")
+	n.RecordWorkerDone("exploit")
 	if got := n.next(5, 100); len(got) != 0 {
 		t.Fatalf("unexpected nudge with 0 findings: %v", got)
 	}
 
 	// Finding filed -> resets streak.
 	confirmed = 1
-	n.RecordWorkerDone()
+	n.RecordWorkerDone("exploit")
 	if got := n.next(6, 100); len(got) != 0 {
 		t.Fatalf("unexpected nudge after productive worker: %v", got)
 	}
 
 	// Two consecutive dry workers -> fires once with task_done guidance.
-	n.RecordWorkerDone()
+	n.RecordWorkerDone("exploit")
 	if got := n.next(7, 100); len(got) != 0 {
 		t.Fatalf("fired after 1 dry worker: %v", got)
 	}
-	n.RecordWorkerDone()
+	n.RecordWorkerDone("exploit")
 	got := n.next(8, 100)
 	if len(got) != 1 || !strings.Contains(got[0], "task_done") {
 		t.Fatalf("want task_done convergence nudge, got %v", got)
@@ -231,7 +231,7 @@ func TestDiminishingReturnsNudger(t *testing.T) {
 		t.Fatalf("notify count = %d, want 1", len(notified))
 	}
 	// Never re-fires.
-	n.RecordWorkerDone()
+	n.RecordWorkerDone("exploit")
 	if got2 := n.next(9, 100); len(got2) != 0 {
 		t.Fatalf("nudger fired twice: %v", got2)
 	}
