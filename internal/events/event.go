@@ -141,6 +141,11 @@ type Event struct {
 
 	// run_finished
 	Totals *Totals `json:"totals,omitempty"`
+
+	// mcp_server (Name is the server)
+	Transport string `json:"transport,omitempty"`
+	ToolCount *int   `json:"tool_count,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Totals is the run-wide summary carried by run_finished.
@@ -200,6 +205,12 @@ func NewInstructionDelivered(agent string, count int) *Event {
 	return &Event{Type: "instruction_delivered", Agent: agent, Count: &count}
 }
 
+// NewOperatorMessage builds operator_message: what the operator told agent. It
+// comes before the message is queued, so instruction_delivered always follows it.
+func NewOperatorMessage(agent, text string) *Event {
+	return &Event{Type: "operator_message", Agent: agent, Text: text}
+}
+
 // NewAgentMessage builds agent_message.
 func NewAgentMessage(agent, text string) *Event {
 	return &Event{Type: "agent_message", Agent: agent, Text: text}
@@ -240,6 +251,18 @@ func NewToolCall(agent, tool string, args map[string]any) *Event {
 // NewToolResult builds tool_result.
 func NewToolResult(tool, callID string, ok bool, summary string) *Event {
 	return &Event{Type: "tool_result", Tool: tool, CallID: callID, OK: boolp(ok), Summary: summary}
+}
+
+// NewMCPServer builds mcp_server: one per selected MCP server at run start.
+// errText is set when the server did not come up.
+func NewMCPServer(name, transport string, toolCount int, errText string) *Event {
+	return &Event{Type: "mcp_server", Name: name, Transport: transport, ToolCount: &toolCount, Error: errText}
+}
+
+// By names the agent an event belongs to.
+func (e *Event) By(agent string) *Event {
+	e.Agent = agent
+	return e
 }
 
 // FindingRecorded carries the fields finding_recorded needs.

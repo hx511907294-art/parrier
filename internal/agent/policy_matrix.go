@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"parrier/internal/mcpbridge"
 )
 
 // Risk is a control-plane action class. The model proposes a tool call; the
@@ -74,6 +76,8 @@ var defaultToolRisk = map[string]Risk{
 	"list_agents":      RiskL0,
 	"shared_state":     RiskL0,
 	"wait_for_workers": RiskL0,
+	"report_to_lead":   RiskL0,
+	"send_to_agent":    RiskL0,
 	// recon_* are deterministic surface-discovery (GET crawl, JS/secret
 	// scraping, OpenAPI). recon_graphql is the one POST among them
 	// (introspection query), so it is a write/scan-with-payload like
@@ -113,12 +117,24 @@ var writeHTTPMethods = map[string]bool{
 	"POST": true, "PUT": true, "PATCH": true, "DELETE": true,
 }
 
+// commandStart is where a shell expects a program name: the start, after a
+// separator or `sh -c` quote, and past any wrapper that runs its argument.
+// Matching power and mkfs commands only there keeps `curl /api/reboot` legal.
+//
+// ponytail: a pattern, not a shell parser, so a quoted `|` or `(` can still
+// match. The sandbox is the real boundary; parse the command if that bites.
+const commandStart = `(?:^|[;&|\n({` + "`" + `]|\b(?:ba|z|da)?sh\s+-[a-z]*c\s+["'])\s*` +
+	`(?:(?:sudo|doas|nohup|exec|eval|env|time|xargs|then|do|else|systemctl|\w+=\S*|timeout\s+\S+|ssh(?:\s+-\w\s+\S+|\s+-\S+)*\s+[^-\s]\S*)` +
+	`(?:\s+-[ugpnh]\s+\S+|\s+-\S+|\s+\w+=\S*)*\s+["']?)*` +
+	`(?:[\w./-]*/)?`
+
 // destructiveShell matches shell command shapes that destroy data or deny
 // service on the target/host. These are refused outright regardless of the
 // tool's base class, because no amount of operator approval makes a `rm -rf /`
 // or a fork bomb a legitimate pentest action.
 var destructiveShell = regexp.MustCompile(
-	`(?i)(\brm\s+-rf\s+/(?:\s|$)|\bmkfs\b|\bdd\s+if=.*of=/dev/|:\(\)\s*\{\s*:\|:&\s*\}|\bshutdown\b|\breboot\b|\bhalt\b|>\s*/dev/sd|\bchmod\s+-R\s+0*\s+/)`,
+	`(?i)(\brm\s+-rf\s+/(?:\s|$)|\bdd\s+if=.*of=/dev/|:\(\)\s*\{\s*:\|:&\s*\}|>\s*/dev/sd|\bchmod\s+-R\s+0*\s+/|` +
+		commandStart + `(?:mkfs(?:\.\w+)?|shutdown|reboot|halt)(?:$|[\s;&|)}"'` + "`" + `]))`,
 )
 
 // PolicyMatrix classifies a (tool, args) pair into a Risk. It is pure and lives
@@ -193,6 +209,10 @@ func (m *PolicyMatrix) Classify(toolName, argsJSON string) Risk {
 	base, ok := m.toolRisk[toolName]
 	if !ok {
 		base = RiskL0
+		// Operator-connected tools can do anything; unlisted ones need approval.
+		if mcpbridge.IsMCPTool(toolName) {
+			base = RiskL1
+		}
 	}
 	if base == RiskForbidden {
 		return RiskForbidden

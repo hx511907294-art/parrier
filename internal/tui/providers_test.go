@@ -23,7 +23,7 @@ const testSecret = "sk-supersecretvalue1234"
 
 func storeAt(t *testing.T) providerStore {
 	t.Helper()
-	return providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
+	return providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
 }
 
 func sampleProfile() providerProfile {
@@ -42,10 +42,10 @@ func sampleProfile() providerProfile {
 func TestProviderStoreRoundtrip(t *testing.T) {
 	st := storeAt(t)
 	in := providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}
-	if err := st.save(in); err != nil {
+	if err := st.Save(in); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	out, err := st.load()
+	out, err := st.Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -58,7 +58,7 @@ func TestProviderStoreRoundtrip(t *testing.T) {
 }
 
 func TestProviderStoreMissingFileIsEmpty(t *testing.T) {
-	out, err := storeAt(t).load()
+	out, err := storeAt(t).Load()
 	if err != nil {
 		t.Fatalf("missing store must not be an error: %v", err)
 	}
@@ -72,10 +72,10 @@ func TestProviderStoreCreatesFile0600(t *testing.T) {
 		t.Skip("windows reports synthetic mode bits; the 0600 request is unverifiable here")
 	}
 	st := storeAt(t)
-	if err := st.save(providerStoreFile{Profiles: []providerProfile{sampleProfile()}}); err != nil {
+	if err := st.Save(providerStoreFile{Profiles: []providerProfile{sampleProfile()}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
-	fi, err := os.Stat(st.path)
+	fi, err := os.Stat(st.Path)
 	if err != nil {
 		t.Fatalf("stat: %v", err)
 	}
@@ -83,7 +83,7 @@ func TestProviderStoreCreatesFile0600(t *testing.T) {
 		t.Fatalf("perm = %o, want 0600", perm)
 	}
 	// No temp file may survive a successful write.
-	entries, err := os.ReadDir(filepath.Dir(st.path))
+	entries, err := os.ReadDir(filepath.Dir(st.Path))
 	if err != nil {
 		t.Fatalf("readdir: %v", err)
 	}
@@ -94,10 +94,10 @@ func TestProviderStoreCreatesFile0600(t *testing.T) {
 
 func TestProviderStoreCorruptIsTypedError(t *testing.T) {
 	st := storeAt(t)
-	if err := os.WriteFile(st.path, []byte("{not json"), 0o600); err != nil {
+	if err := os.WriteFile(st.Path, []byte("{not json"), 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	_, err := st.load()
+	_, err := st.Load()
 	if err == nil {
 		t.Fatal("corrupt store loaded without an error")
 	}
@@ -105,7 +105,7 @@ func TestProviderStoreCorruptIsTypedError(t *testing.T) {
 	if !errors.As(err, &se) {
 		t.Fatalf("error %T is not a *storeError: %v", err, err)
 	}
-	if se.Path() != st.path || !strings.Contains(err.Error(), st.path) {
+	if se.Path() != st.Path || !strings.Contains(err.Error(), st.Path) {
 		t.Fatalf("error does not name the file: %v", err)
 	}
 	// The panel is where an operator meets it: the message must reach the view.
@@ -125,10 +125,10 @@ func TestProviderStoreMigratesBareArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
-	if err := os.WriteFile(st.path, legacy, 0o600); err != nil {
+	if err := os.WriteFile(st.Path, legacy, 0o600); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	out, err := st.load()
+	out, err := st.Load()
 	if err != nil {
 		t.Fatalf("legacy shape must load: %v", err)
 	}
@@ -376,7 +376,7 @@ func TestPanelConnectFlowFetchesModels(t *testing.T) {
 	if m.panel != nil {
 		t.Fatal("panel stayed open after picking a model")
 	}
-	stored, err := (providerStore{path: m.providersPath}).load()
+	stored, err := (providerStore{Path: m.providersPath}).Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -432,8 +432,8 @@ func TestPanelConnectFlowCuratedFallback(t *testing.T) {
 }
 
 func TestPanelRefreshKeepsModelsOnError(t *testing.T) {
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
-	if err := store.save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
+	if err := store.Save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -464,8 +464,8 @@ func TestPanelRefreshKeepsModelsOnError(t *testing.T) {
 }
 
 func TestPanelDeleteProfile(t *testing.T) {
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
-	if err := store.save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
+	if err := store.Save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -482,7 +482,7 @@ func TestPanelDeleteProfile(t *testing.T) {
 	if len(p.profiles) != 0 || p.selected != "" {
 		t.Fatalf("delete left %#v selected=%q", p.profiles, p.selected)
 	}
-	stored, err := store.load()
+	stored, err := store.Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -504,8 +504,8 @@ func TestPanelRefreshHitsHttptestServer(t *testing.T) {
 
 	pr := sampleProfile()
 	pr.BaseURL, pr.Models = srv.URL, nil
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
-	if err := store.save(providerStoreFile{Profiles: []providerProfile{pr}}); err != nil {
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
+	if err := store.Save(providerStoreFile{Profiles: []providerProfile{pr}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -531,8 +531,8 @@ func TestPanelRefreshHitsHttptestServer(t *testing.T) {
 
 // Every panel stage and the welcome screen must render the key masked.
 func TestNoSecretInAnyView(t *testing.T) {
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
-	if err := store.save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
+	if err := store.Save(providerStoreFile{Selected: "deepseek", Profiles: []providerProfile{sampleProfile()}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -560,7 +560,7 @@ func TestNoSecretInAnyView(t *testing.T) {
 	p.key.SetValue("")
 
 	m := panelModel(t)
-	if err := (providerStore{path: m.providersPath}).save(providerStoreFile{
+	if err := (providerStore{Path: m.providersPath}).Save(providerStoreFile{
 		Selected: "deepseek", Profiles: []providerProfile{sampleProfile()},
 	}); err != nil {
 		t.Fatalf("save: %v", err)
@@ -586,7 +586,7 @@ func TestNoSecretInAnyView(t *testing.T) {
 // A line wider than the box gets wrapped by lipgloss, which tears the border
 // open. Every stage must stay inside p.width.
 func TestPanelLinesFitWidth(t *testing.T) {
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
 	tpl := providerTemplates[6] // longest name + longest base
 	profiles := []providerProfile{
 		sampleProfile(),
@@ -596,7 +596,7 @@ func TestPanelLinesFitWidth(t *testing.T) {
 			ModelSource: modelSourceCurated, DefaultModel: tpl.Curated[0],
 		},
 	}
-	if err := store.save(providerStoreFile{Selected: "glm", Profiles: profiles}); err != nil {
+	if err := store.Save(providerStoreFile{Selected: "glm", Profiles: profiles}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	for _, width := range []int{40, 56, 72, 76} {
@@ -645,10 +645,10 @@ func TestWelcomeModelLineWithoutSelection(t *testing.T) {
 // A typed model id wins when the filter matches nothing: the coding-plan
 // endpoints that reject /models still leave a usable profile.
 func TestPanelModelPickerAcceptsTypedID(t *testing.T) {
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
 	pr := sampleProfile()
 	pr.Models = nil
-	if err := store.save(providerStoreFile{Selected: pr.ID, Profiles: []providerProfile{pr}}); err != nil {
+	if err := store.Save(providerStoreFile{Selected: pr.ID, Profiles: []providerProfile{pr}}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -661,7 +661,7 @@ func TestPanelModelPickerAcceptsTypedID(t *testing.T) {
 	if !p.closed {
 		t.Fatal("enter did not close the picker")
 	}
-	got, _ := store.load()
+	got, _ := store.Load()
 	if got.Selected != pr.ID || got.Profiles[0].DefaultModel != "kimi-k2-turbo" {
 		t.Fatalf("store = %#v, want the typed id", got)
 	}
@@ -686,7 +686,7 @@ func TestSlug(t *testing.T) {
 func pricesModel(t *testing.T, pr providerProfile) *model {
 	t.Helper()
 	m := panelModel(t)
-	if err := (providerStore{path: m.providersPath}).save(providerStoreFile{
+	if err := (providerStore{Path: m.providersPath}).Save(providerStoreFile{
 		Selected: pr.ID, Profiles: []providerProfile{pr},
 	}); err != nil {
 		t.Fatalf("save: %v", err)
@@ -739,7 +739,7 @@ func TestPriceFormSavesValidRates(t *testing.T) {
 	if p.stage != stageProfiles {
 		t.Fatalf("stage = %v, want the list after a save", p.stage)
 	}
-	got, err := (providerStore{path: m.providersPath}).load()
+	got, err := (providerStore{Path: m.providersPath}).Load()
 	if err != nil {
 		t.Fatalf("load: %v", err)
 	}
@@ -768,7 +768,7 @@ func TestPriceFormRejectsInvalidInput(t *testing.T) {
 			t.Fatalf("%q: field = %d err = %q, want the input field flagged", bad, p.priceField, p.errText)
 		}
 	}
-	got, _ := (providerStore{path: m.providersPath}).load()
+	got, _ := (providerStore{Path: m.providersPath}).Load()
 	if got.Profiles[0].Prices != nil {
 		t.Fatalf("rejected input still reached the store: %#v", got.Profiles[0].Prices)
 	}
@@ -779,7 +779,7 @@ func TestPriceFormRejectsInvalidInput(t *testing.T) {
 	if p.stage != stageProfiles {
 		t.Fatalf("stage = %v after esc, want the list", p.stage)
 	}
-	if got, _ := (providerStore{path: m.providersPath}).load(); got.Profiles[0].Prices != nil {
+	if got, _ := (providerStore{Path: m.providersPath}).Load(); got.Profiles[0].Prices != nil {
 		t.Fatalf("esc wrote prices: %#v", got.Profiles[0].Prices)
 	}
 }
@@ -795,8 +795,8 @@ func TestPriceFormPartialIsTreatedAsUnknown(t *testing.T) {
 	p.priceInputs()[0].SetValue("0.27")
 	press(m, "enter")
 
-	got, _ := (providerStore{path: m.providersPath}).load()
-	if prices := got.Profiles[0].Prices; !prices.partial() {
+	got, _ := (providerStore{Path: m.providersPath}).Load()
+	if prices := got.Profiles[0].Prices; !prices.Partial() {
 		t.Fatalf("stored prices = %#v, want partial", prices)
 	}
 	if !strings.Contains(m.View().Content, "incomplete prices") {
@@ -826,7 +826,7 @@ func TestPriceFormClearAll(t *testing.T) {
 		in.SetValue("")
 	}
 	press(m, "enter")
-	got, _ := (providerStore{path: m.providersPath}).load()
+	got, _ := (providerStore{Path: m.providersPath}).Load()
 	if got.Profiles[0].Prices != nil {
 		t.Fatalf("cleared prices = %#v, want nil", got.Profiles[0].Prices)
 	}
@@ -838,21 +838,21 @@ func TestPriceFormClearAll(t *testing.T) {
 // The label format the row tag uses, and the completeness rules behind it.
 func TestPriceLabelAndCompleteness(t *testing.T) {
 	full := &providerPrices{InputMtok: 0.27, CachedInputMtok: 0.07, OutputMtok: 1.1}
-	if got, want := full.label(), "0.27/0.07/1.1"; got != want {
+	if got, want := full.Label(), "0.27/0.07/1.1"; got != want {
 		t.Fatalf("label = %q, want %q", got, want)
 	}
-	if !full.complete() || full.partial() || full.empty() {
-		t.Fatalf("complete prices reported complete=%v partial=%v empty=%v", full.complete(), full.partial(), full.empty())
+	if !full.Complete() || full.Partial() || full.Empty() {
+		t.Fatalf("complete prices reported complete=%v partial=%v empty=%v", full.Complete(), full.Partial(), full.Empty())
 	}
-	if (*providerPrices)(nil).complete() {
+	if (*providerPrices)(nil).Complete() {
 		t.Fatal("nil prices reported complete")
 	}
 	half := &providerPrices{InputMtok: 0.27}
-	if half.complete() || !half.partial() || half.empty() {
-		t.Fatalf("partial prices reported complete=%v partial=%v empty=%v", half.complete(), half.partial(), half.empty())
+	if half.Complete() || !half.Partial() || half.Empty() {
+		t.Fatalf("partial prices reported complete=%v partial=%v empty=%v", half.Complete(), half.Partial(), half.Empty())
 	}
-	if zero := (&providerPrices{}); zero.complete() || zero.partial() || !zero.empty() {
-		t.Fatalf("all-zero prices reported complete=%v partial=%v empty=%v", zero.complete(), zero.partial(), zero.empty())
+	if zero := (&providerPrices{}); zero.Complete() || zero.Partial() || !zero.Empty() {
+		t.Fatalf("all-zero prices reported complete=%v partial=%v empty=%v", zero.Complete(), zero.Partial(), zero.Empty())
 	}
 }
 
@@ -876,7 +876,7 @@ func TestParsePrice(t *testing.T) {
 // Anthropic switches the saved base to the Messages root, OpenAI keeps the
 // OpenAI one. The template list never splits one provider into two rows.
 func TestDualProtocolTemplateStep(t *testing.T) {
-	p := newProvidersPanel(providerStore{path: filepath.Join(t.TempDir(), "providers.json")}, newTheme(true))
+	p := newProvidersPanel(providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}, newTheme(true))
 	// CommandCode is dual-protocol (OpenAI chat + Anthropic Messages).
 	idx := -1
 	for i, tpl := range providerTemplates {
@@ -943,7 +943,7 @@ func TestNewProviderTemplatesConnectFlow(t *testing.T) {
 			}
 			p.applyModels(modelsFetchedMsg{profileID: p.pendingID, ids: []string{"test-model"}})
 			p.chooseModel("test-model")
-			loaded, err := store.load()
+			loaded, err := store.Load()
 			if err != nil || len(loaded.Profiles) != 1 {
 				t.Fatalf("load=%+v err=%v", loaded, err)
 			}

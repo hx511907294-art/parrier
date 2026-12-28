@@ -460,13 +460,13 @@ func describeInterrupt(ic *adk.InterruptCtx) (reqID, kind string, ev *events.Eve
 }
 
 // newApprovalRequested builds decision_requested for an approval interrupt:
-// Risk and Reason are the approval-specific fields; Options/Default/
+// Args (what will run), Risk and Reason are the approval-specific fields; Options/Default/
 // DeadlineMS stay empty (an approval is always yes/no).
 func newApprovalRequested(info *ApprovalRequest) *events.Event {
 	question := "approval required: " + info.Tool + " (" + info.Risk + ")"
 	return &events.Event{
 		Type: "decision_requested", ID: info.ID, Agent: info.Agent, Tool: info.Tool,
-		Text: question, Question: question, Risk: info.Risk, Reason: info.Reason,
+		Text: question, Question: question, Args: ParseToolArgs(info.Args), Risk: info.Risk, Reason: info.Reason,
 	}
 }
 

@@ -18,6 +18,30 @@ import (
 type steerInbox struct {
 	mu      sync.Mutex
 	pending []string
+	// orders are the lead's messages (send_to_agent), kept apart so they are
+	// never presented as the operator's words.
+	orders []string
+}
+
+// PushOrder appends a lead order. Empty text is ignored.
+func (b *steerInbox) PushOrder(text string) {
+	if b == nil || strings.TrimSpace(text) == "" {
+		return
+	}
+	b.mu.Lock()
+	b.orders = append(b.orders, strings.TrimSpace(text))
+	b.mu.Unlock()
+}
+
+func (b *steerInbox) drainOrders() []string {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := b.orders
+	b.orders = nil
+	return out
 }
 
 // Push appends operator steer text. Empty/whitespace text is ignored so a

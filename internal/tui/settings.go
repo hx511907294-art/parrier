@@ -268,19 +268,6 @@ func parsePositive(raw, what string) (int, error) {
 	return n, nil
 }
 
-// normalizeScopeList turns a comma/space separated host list into the comma
-// form the engine reads. Entries are domains, never URLs.
-func normalizeScopeList(raw string) (string, error) {
-	var out []string
-	for _, f := range strings.FieldsFunc(raw, func(r rune) bool { return r == ',' || r == ' ' || r == '\t' }) {
-		if strings.Contains(f, "/") || strings.Contains(f, ":") {
-			return "", fmt.Errorf("%q is not a bare domain · use example.com, not a URL", f)
-		}
-		out = append(out, f)
-	}
-	return strings.Join(out, ","), nil
-}
-
 func (p *settingsPanel) hint() string {
 	if p.editing {
 		return "enter save · esc cancel · blank = engine default"

@@ -1,5 +1,5 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="585 95 500 445" role="img" aria-label="Parrier">
-  <polygon fill="#FE422E" points="591,101 838,276 820,292 591,131"/>
-  <polygon fill="#F0EDE5" points="1077,151 1036,236 683,490 592,531 656,447"/>
-  <path fill="#FE422E" stroke="#0B0C0E" stroke-width="10" stroke-linejoin="round" paint-order="stroke" d="M856,206 C858,262 876,286 941,291 C876,296 858,320 856,375 C854,320 836,296 773,291 C836,286 854,262 856,206 Z"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 4 64 56" role="img" aria-label="Parrier">
+  <mask id="cut" maskUnits="userSpaceOnUse" x="0" y="0" width="64" height="64"><path fill="#fff" d="M0 0h64v64H0z"/><path fill="none" stroke="#000" stroke-width="9" d="M72 16C46 34 26 42-6 47"/></mask>
+  <path fill="#F0EDE5" mask="url(#cut)" d="M3 58C20 52 26 16 56 5 43 19 42 45 60 58z"/>
+  <path fill="#FE422E" d="M63 22C44 36 24 45 1 48l7-6c20-4 38-11 55-20z"/>
 </svg>

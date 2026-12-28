@@ -12,6 +12,13 @@ bin
 **/*.exe
 **/*.log
 
+# Host builds of the dashboard; the image builds its own
+web/node_modules
+web/.next
+web/out
+web/.env*
+internal/web/assets/app
+
 # Generated indexes and embedded skill assets
 internal/tools/assets
 

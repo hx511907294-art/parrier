@@ -51,6 +51,7 @@ func TestToolPhrase(t *testing.T) {
 		{"probe_business_logic", map[string]any{"flow": "checkout"}, "probe business logic", "checkout"},
 		{"recon_crawl", map[string]any{"url": "https://app.test"}, "recon crawl", "https://app.test"},
 		{"recon_openapi", map[string]any{"url": "https://app.test/openapi.json"}, "recon openapi", "https://app.test/openapi.json"},
+		{"mcp_inv__lookup_host", map[string]any{"ip": "10.0.0.5"}, "inv: lookup_host", ""},
 		{"some_new_tool", map[string]any{"q": "x"}, "some new tool", ""},
 		{"", nil, "tool", ""},
 	}

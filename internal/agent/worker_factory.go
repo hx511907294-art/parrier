@@ -17,6 +17,7 @@ import (
 	"parrier/internal/config"
 	"parrier/internal/events"
 	"parrier/internal/llm"
+	"parrier/internal/mcpbridge"
 	"parrier/internal/policy"
 	"parrier/internal/privacy"
 	"parrier/internal/proxy"
@@ -48,12 +49,16 @@ type workerFactoryDeps struct {
 	ctrl           *events.Controller
 	leadModel      model.BaseModel[*schema.Message]
 	privacy        *privacy.Vault
+	mcp            *mcpbridge.Manager // nil: no MCP servers
 	stateDir       string
 	policy         *PolicyMatrix
 	identities     *tools.IdentityStore
 	// llmSessionID is the run's stable OpenCode routing id (runName unless the
 	// operator pinned one); workers share the lead's bucket.
 	llmSessionID string
+	// registry returns the run's worker registry, which is built after these
+	// deps; report_to_lead queues into it.
+	registry func() *WorkerRegistry
 	// Android tool gating, computed once by the lead and mirrored for workers
 	// (workers execute; the lead is partitioned off execution tools).
 	dynamicAndroid  bool
@@ -195,12 +200,10 @@ func workerToolConfig(deps workerFactoryDeps, name string) tools.Config {
 }
 
 // newWorkerFactory returns the WorkerFactory the registry calls for each spawn.
-// It builds one worker's model → tools → lifecycle → agent_finish → optional
-// child spawn → gates → prompt → ChatModelAgent chain, build only;
-// WorkerAgent.Run drives execution. reg is a getter so the closure can reach
-// the registry that is constructed with this very factory.
-func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) WorkerFactory {
-	return func(ctx context.Context, spec AgentSpec, name string, depth int) (*WorkerAgent, error) {
+// It builds one worker's model → tools → lifecycle → agent_finish → gates →
+// prompt → ChatModelAgent chain, build only; WorkerAgent.Run drives execution.
+func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
+	return func(ctx context.Context, spec AgentSpec, name string, _ int) (*WorkerAgent, error) {
 		role := string(spec.Role)
 		configuredModel := configuredWorkerModelFor(deps.settings, role)
 		deps.meter.begin(name, name, configuredModel, time.Now(), role)
@@ -230,6 +233,7 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 			return nil, fmt.Errorf("worker lifecycle tools failed: %w", err)
 		}
 		rawTools = append(rawTools, lcTools...)
+		rawTools = append(rawTools, deps.mcp.Tools()...)
 		state := &workerState{}
 		finishTool, err := newAgentFinishTool(state, name, role, deps.lifecycle)
 		if err != nil {
@@ -241,17 +245,15 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 			return nil, fmt.Errorf("worker shared_state tool failed: %w", err)
 		}
 		rawTools = append(rawTools, stateTool)
-		// A worker below the depth ceiling may spawn its own children; it is given
-		// the registry-backed spawn_agents tool scoped to itself. Nested children
-		// become callable tools in the registry; wiring the worker's own dispatch
-		// to them is deferred (no acceptance scenario exercises nested invocation).
-		if depth < deps.settings.MaxAgentDepth {
-			spawnTool, err := NewSpawnAgentsTool(reg(), name, depth)
+		if deps.registry != nil {
+			reportTool, err := newReportToLeadTool(deps.registry(), name)
 			if err != nil {
-				return nil, fmt.Errorf("worker spawn tools failed: %w", err)
+				return nil, fmt.Errorf("worker report_to_lead tool failed: %w", err)
 			}
-			rawTools = append(rawTools, spawnTool)
+			rawTools = append(rawTools, reportTool)
 		}
+		// No spawn_agents for workers: only the lead dispatches worker calls, so a
+		// worker's children could never run and would just use up the agent limit.
 
 		var loop *loopState
 		if deps.settings.LoopDetect {
@@ -270,11 +272,13 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 			if deps.policy != nil {
 				next = NewApprovalTool(next, deps.policy, name)
 			}
+			// MCP calls count outside approval: a denied call still counts.
+			next = deps.mcp.Counted(next)
 			gated = append(gated, &gateTool{
 				next: next, ctrl: deps.ctrl, agentID: name, meter: deps.meter,
 				activity: deps.activity, lifecycle: state, loop: loop,
 				onResult: func(toolName, callID string, ok bool, summary string) {
-					deps.emit(events.NewToolResult(toolName, callID, ok, summary))
+					deps.emit(events.NewToolResult(toolName, callID, ok, summary).By(name))
 				},
 			})
 		}
@@ -290,6 +294,7 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 		gate.SetCompaction(deps.settings.Compaction)
 		gate.meter = deps.meter
 		gate.agentID = name
+		gate.textFeedback = textOnlyFeedbackFor("agent_finish")
 		gate.streaming = deps.settings.Stream
 		gate.emit = deps.emit
 		gate.activity = deps.activity
@@ -301,7 +306,7 @@ func newWorkerFactory(deps workerFactoryDeps, reg func() *WorkerRegistry) Worker
 			gate.SetStateBlock(deps.lifecycle.StateBlock)
 		}
 
-		instruction := workerPrompt(deps.target, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture)
+		instruction := workerPrompt(deps.target, deps.lifecycle.instruction, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture, mcpWorkerSection(deps.mcp.Usage(), mcpToolNames(deps.mcp)))
 		inner, err := NewChatAgent(ctx, BuildConfig{
 			Name: name, Description: "Parrier " + role + " worker",
 			Instruction: instruction, Model: gate, Tools: gated,

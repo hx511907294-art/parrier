@@ -129,7 +129,6 @@ func TestE2ELeadConfirmedEndsUpInVulnerabilitiesNotLeads(t *testing.T) {
 // left.
 func TestE2EPursueFindingDelegatesToOwningWorker(t *testing.T) {
 	leadSpawn := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"exploit","task":"find and escalate the login flaw"}]}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "call", name: "exploit", args: `{"request":"find and escalate the login flaw"}`}}}
 	leadCoverage := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"POST /login","risk_area":"SQL injection","outcome":"reported","evidence":"worker reproduced it"}`}}}
 	leadPursue := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "pursue", name: "pursue_finding", args: `{"finding_id":"vuln-0001","instruction":"escalate past the login form if possible"}`}}}
 	leadFinish := finishReply()
@@ -141,7 +140,7 @@ func TestE2EPursueFindingDelegatesToOwningWorker(t *testing.T) {
 	workerFinish2 := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "wfin2", name: "agent_finish", args: `{"summary":"escalated to full takeover","success":true}`}}}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadCoverage, leadPursue, waitWorkersReply(), leadFinish, leadFinal},
+		"lead":   {leadSpawn, waitWorkersReply(), leadCoverage, leadPursue, waitWorkersReply(), leadFinish, leadFinal},
 		"worker": {workerFinding, workerFinish1, workerImpact, workerFinish2},
 	}}
 	server := script.server(t)

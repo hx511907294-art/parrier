@@ -22,11 +22,11 @@ survives for `--resume`.
 
 ## Workers as tools
 
-Workers are registered with the lead via `adk.NewAgentTool` (`WorkerRegistry
-.Spawn`, `worker_registry.go`), not spawned as background goroutines. A
-worker only exists, and only counts as "active", while the lead is blocked
-inside the tool call that invokes it — `finish_scan` refuses while any such
-call is in flight (`activeChildren`, wired to `WorkerRegistry.InFlight`).
+`spawn_agents` registers each worker with the lead via `adk.NewAgentTool`
+(`WorkerRegistry.Spawn`, `worker_registry.go`) and starts it on its task in the
+background. A worker counts as "active" while a run of it is in flight, and
+`finish_scan` refuses until none is (`activeChildren`, wired to
+`WorkerRegistry.InFlight`).
 
 Naming is the stable identity: the first worker of a role gets the bare role
 name (`recon`), later ones get `recon-2`, `recon-3`, ... (`reserveNameLocked`).
@@ -45,9 +45,10 @@ lifecycle calls issued in one message still completes one at a time per
 agent — a readability/ordering aid, not a correctness requirement, since
 `lifecycle.mu` already makes each call atomic regardless of order.
 
-**Background workers** (`worker_registry.go` `Start`): a lead call to a worker
-(or `pursue_finding`) starts that worker on its own goroutine and runner and
-returns at once. Finished results queue in the registry; the lead collects
+**Background workers** (`worker_registry.go` `Start`): each run has its own
+goroutine and runner. `spawn_agents` starts the first one; calling a worker by
+name afterwards gives it follow-up work on its own history (`pursue_finding`
+does the same for a finding). All return at once. Finished results queue in the registry; the lead collects
 them with `wait_for_workers`, which blocks until at least one worker finishes
 and returns every result ready so far, so the lead acts on a fast worker while
 a slow one is still running. The `[RUN STATE]` block shows running workers and
@@ -55,12 +56,21 @@ uncollected results; `finish_scan` is refused until both are empty. A worker
 that hits an approval/decision parks on its own checkpoint (giving back its
 concurrency slot) and resumes when the operator's decision is routed to it
 (`ResolveDecision`); with no operator connected it ends as
-`ErrWorkerNeedsOperator`. Workers started by a worker stay synchronous. A run
+`ErrWorkerNeedsOperator`. Only the lead spawns workers; workers have no
+`spawn_agents`. The result text the lead collects is capped per field and lists
+the worker's `finding_ids`; the full report stays in its saved history. A run
 that ends cancels and joins every worker (`Shutdown`). A worker running when
 the process dies is not resumed on `--resume`; the lead calls it again, and
 it continues from its persisted history. Linked todos (`todo_id` on the
-worker spec) are set `in_progress` on start and `done`/`blocked` on finish by
-the engine.
+worker spec) are set `in_progress` on start by the engine; when several workers
+share one, it turns `done` once all have ended well, `blocked` once all have
+ended and one failed.
+
+**Messages mid-run**: a running worker calls `report_to_lead` to send an
+interim finding; it joins the same queue, so a waiting `wait_for_workers`
+returns it while the worker keeps going. The lead answers with
+`send_to_agent`, delivered at the worker's next model call as `[LEAD ORDER]`,
+never as operator text. The `balanced` posture runs 4 agents at once.
 
 `PARRIER_PROVIDER_CONCURRENCY` (default `1`) serializes outbound model
 requests per provider, process-wide, to stay inside small plan concurrency
@@ -111,6 +121,19 @@ the depth setting is the switch: standard/deep hints carry a "lead delegates"
 marker, the depth popup's footer states the rule, and the running header shows
 `full auto` / `cov:<profile>` badges for the non-default launch choices.
 
+## MCP servers
+
+The run's [MCP servers](MCP.md) are connected once, after the built-in tools are
+built. Their tools (`mcp_<server>__<tool>`) join the tool list of the lead and of
+every worker, including a lead whose execution tools are partitioned away, and
+pass through the same privacy, gate and approval wrappers. A server that fails to
+connect is reported (`mcp_server` event) and left out.
+
+Use is mandatory: `finish_scan` and `task_done` are refused while an available
+server has no call from the lead or any worker (`internal/agent/mcp.go`,
+`lifecycle.go`). The pinned RUN STATE block shows one line per server, and the
+lead gets one reminder at turn 3. Call counts live in memory only.
+
 ## HITL: approval and decision
 
 Every lead and worker tool call is wrapped by `ApprovalTool` (`approval.go`),
@@ -119,9 +142,9 @@ which classifies the call by risk via a policy matrix (`policy_matrix.go`):
 | Risk | Meaning |
 |---|---|
 | `L0` | Auto-allowed. Most recon/probe/lifecycle tools, GET `http_request`. |
-| `L1` | Needs operator approval in `supervised`/`manual` mode. Write-ish tools: `exec_command`, `proxy_repeat_request`, `session_start`, `session_send`, `identity_replay`, `compare_identities`, `validate_finding`, `recon_graphql`, most `probe_*`. `http_request`/`proxy_repeat_request` escalate L0→L1 dynamically on POST/PUT/PATCH/DELETE. |
+| `L1` | Needs operator approval in `supervised`/`manual` mode. Write-ish tools: `exec_command`, `proxy_repeat_request`, `session_start`, `session_send`, `identity_replay`, `compare_identities`, `validate_finding`, `recon_graphql`, most `probe_*`. `http_request`/`proxy_repeat_request` escalate L0→L1 dynamically on POST/PUT/PATCH/DELETE. Operator-connected MCP tools (`mcp_<server>__<tool>`) are L1 unless the policy names them. |
 | `L2`/`L3` | Exist in the type system for operator overrides; `frida_attach`/`frida_spawn_hook`/`frida_enumerate` ship as L2 (dynamic instrumentation). |
-| `FORBIDDEN` | Always refused, never prompts — destructive shell patterns on `exec_command` (`rm -rf /`, `mkfs`, fork bombs, `shutdown`/`reboot`, ...). |
+| `FORBIDDEN` | Always refused, never prompts — destructive shell patterns on `exec_command` (`rm -rf /`, fork bombs, and `mkfs`/`shutdown`/`reboot`/`halt` where the shell would run them). The agent gets the refusal as a tool result and carries on. |
 
 `PARRIER_APPROVAL_POLICY` (JSON `{"mode":...,"tools":{...}}`) picks the mode.
 Default is **`auto`** headless, **`supervised`** when `PARRIER_INTERACTIVE=1`.
@@ -149,6 +172,21 @@ run" decisions (`decisionStore`, `approval.go`) are **memory-only** in the
 shipped wiring — they do not survive a process restart even though the store
 type supports a JSON path.
 
+## Operator instruction, objective and reminders
+
+- **Instruction**: the operator's text opens the lead's first message, and is in
+  every worker's and the reviewer's prompt (cut at 8000 characters there, with a
+  note). `[RUN STATE]` shows its first 300 characters on every turn. `run.json`
+  keeps it (`user_instruction`), so `--resume` works under it again; new text
+  given on resume goes first and wins where the two conflict.
+- **Objective** (a regex): only a confirmed finding can meet it. An open lead or
+  a rejected one never does, so neither ends a stop-on-objective run.
+- **Reminders** from the engine (turn limit, loops, convergence, text-only
+  replies) are sent as `[ENGINE NOTE]`. `[USER INSTRUCTION]` is operator text only.
+- **Convergence reminder**: sent once, after two exploit workers in a row add no
+  confirmed finding to a run that has one, and only while no follow-up row or
+  lead is open.
+
 ## Recall gates: leads, impact, coverage profile
 
 - **Leads vs. confirmed**: `record_lead` files a finding with `Status=="lead"`
@@ -166,7 +204,8 @@ type supports a JSON path.
   `web-default`, `api-default`, `android` each name a subset of
   vulnerability classes; the gate requires at least one `record_coverage` row
   (any outcome, including `not_applicable` with evidence) for every surface
-  already touched × every class the profile names. It is a *coverage-row*
+  already touched × every class the profile names. Rows made from a worker's
+  or reviewer's open items are notes, not surfaces, and are skipped. It is a *coverage-row*
   gate, not a depth or identity-matrix requirement — it does not by itself
   force `compare_identities` or probe-tool usage, only a recorded coverage
   entry per surface/class pair. Valid values are exactly `light`,

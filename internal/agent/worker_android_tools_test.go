@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"parrier/internal/sandbox/sandboxtest"
@@ -53,28 +52,16 @@ func TestWorkerAndroidTools(t *testing.T) {
 	}
 }
 
-func TestWaitWorkersIdleHint(t *testing.T) {
-	ctx := context.Background()
-	reg := NewWorkerRegistry(trivialFactory(t), 10, 4, 3)
-	wait, err := NewWaitWorkersTool(reg, nil)
+func TestWaitWorkersWithNothingRunning(t *testing.T) {
+	wait, err := NewWaitWorkersTool(NewWorkerRegistry(trivialFactory(t), 10, 4, 3), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	call := func() string {
-		out, err := wait.InvokableRun(ctx, "{}")
-		if err != nil {
-			t.Fatal(err)
-		}
-		return out
-	}
-	if got := call(); got != "no workers running" {
-		t.Fatalf("empty roster: %q", got)
-	}
-	if _, err := reg.Spawn(ctx, specs(RoleRecon), "lead", 1); err != nil {
+	got, err := wait.InvokableRun(context.Background(), "{}")
+	if err != nil {
 		t.Fatal(err)
 	}
-	got := call()
-	if got == "no workers running" || !strings.Contains(got, "recon") || !strings.Contains(got, "NOT started") {
-		t.Fatalf("idle hint missing: %q", got)
+	if got != "no workers running" {
+		t.Fatalf("empty roster: %q", got)
 	}
 }

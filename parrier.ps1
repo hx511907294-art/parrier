@@ -8,6 +8,8 @@
 #   .\parrier.ps1 build-lab      build the optional Android lab image (needs build)
 #   .\parrier.ps1 dev [args...]  compile the working tree in a Go container
 #                                (no image build; defaults to chat)
+#   .\parrier.ps1 web            start the dashboard (also web stop, logs, status,
+#                                reset-password)
 #   .\parrier.ps1 [args...]      run Parrier, e.g. chat, or -t <target> --scan-mode quick
 $ErrorActionPreference = 'Stop'
 
@@ -40,6 +42,30 @@ $fwd = @(Get-ChildItem env: | Where-Object {
     $_.Name -notlike 'PARRIER_HOST_*' -and
     $_.Name -notin 'PARRIER_HOME', 'PARRIER_RUNS_DIR', 'PARRIER_PROVIDERS_PATH', 'PARRIER_SANDBOX_NETWORK'
 } | ForEach-Object { '-e'; $_.Name })
+
+switch ($args[0]) {
+    # The dashboard keeps running in the background. Stopping it stops its scans.
+    'web' {
+        $sub = [string]$args[1]
+        if ($sub -eq '') {
+            & docker compose -f $compose up -d web
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $port = if ($env:PARRIER_WEB_PORT) { $env:PARRIER_WEB_PORT } else { '8787' }
+            Write-Host "dashboard: http://localhost:$port"
+            & docker compose -f $compose exec -T web parrier web status
+        } elseif ($sub -eq 'stop') {
+            & docker compose -f $compose stop web
+        } elseif ($sub -eq 'logs') {
+            & docker compose -f $compose logs -f web
+        } elseif ($sub -in 'status', 'reset-password') {
+            & docker compose -f $compose exec -T web parrier web $sub
+        } else {
+            [Console]::Error.WriteLine('usage: .\parrier.ps1 web [stop | logs | status | reset-password]')
+            exit 1
+        }
+        exit $LASTEXITCODE
+    }
+}
 
 $first = if ($args.Count -gt 0) { [string]$args[0] } else { '' }
 if ($first -eq 'build') {

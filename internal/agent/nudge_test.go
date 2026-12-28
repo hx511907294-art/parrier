@@ -99,7 +99,7 @@ func TestTurnReserveNudgeNearMaxTurns(t *testing.T) {
 }
 
 // (d) a lead that never spawns a worker gets the solo-work reminder at the
-// wired threshold (8), riding the same [USER INSTRUCTION] extra-context
+// wired threshold (8), riding the same [ENGINE NOTE] extra-context
 // mechanism as the other nudges — not a tool result.
 func TestSoloWorkNudgeFiresInFullRunWhenNeverSpawned(t *testing.T) {
 	replies := make([]scriptReply, 0, 10)
@@ -130,7 +130,7 @@ func TestSoloWorkNudgeFiresInFullRunWhenNeverSpawned(t *testing.T) {
 	if !strings.Contains(body, "spawn_agents") {
 		t.Fatalf("solo nudge missing spawn_agents call-to-action: %s", body)
 	}
-	if !strings.Contains(body, "[USER INSTRUCTION]") {
+	if !strings.Contains(body, "[ENGINE NOTE] You have been running solo") {
 		t.Fatalf("solo nudge did not ride the extra-context mechanism: %s", body)
 	}
 	// One-shot: no second occurrence in any later request.

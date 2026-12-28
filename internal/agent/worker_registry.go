@@ -47,12 +47,14 @@ type WorkerInfo struct {
 	// TodoID is the lead todo this worker covers (AgentSpec.TodoID), ticked as
 	// the worker starts and ends. Empty when the spec named none.
 	TodoID string `json:"todo_id,omitempty"`
+	// todoFailed is how this worker's last run ended, for a shared TodoID.
+	todoFailed bool
 }
 
 // WorkerRegistry owns worker naming, spawn limits, the shared concurrency
-// semaphore, and the per-worker invokable tool. It does NOT run workers: Spawn
-// registers a worker-as-tool and returns; the parent model invokes it when it
-// chooses, and the semaphore bounds how many run at once.
+// semaphore, and the per-worker invokable tool. Spawn only registers a
+// worker-as-tool; Start runs one invocation in the background, and the
+// semaphore bounds how many run at once.
 type WorkerRegistry struct {
 	factory       WorkerFactory
 	maxTotal      int
@@ -412,6 +414,16 @@ func (r *WorkerRegistry) Total() int {
 	return len(r.order)
 }
 
+// Role returns a worker's role, or "" for an unknown name.
+func (r *WorkerRegistry) Role(name string) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if info := r.byName[name]; info != nil {
+		return info.Role
+	}
+	return ""
+}
+
 // TodoID returns the lead todo a worker covers, or "" when it has none.
 func (r *WorkerRegistry) TodoID(name string) string {
 	r.mu.Lock()
@@ -420,6 +432,32 @@ func (r *WorkerRegistry) TodoID(name string) string {
 		return info.TodoID
 	}
 	return ""
+}
+
+// EndTodo records how name's run ended and returns the status of the todo it
+// covers: in_progress while another worker on that todo has not ended, then
+// blocked if any of them failed, else done. Call it after SetStatus.
+func (r *WorkerRegistry) EndTodo(name string, ok bool) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info := r.byName[name]
+	if info == nil {
+		return ""
+	}
+	info.todoFailed = !ok
+	status := "done"
+	for _, other := range r.byName {
+		if other.TodoID != info.TodoID {
+			continue
+		}
+		if other.Status == workerIdle || other.Status == workerRunning {
+			return "in_progress"
+		}
+		if other.todoFailed {
+			status = "blocked"
+		}
+	}
+	return status
 }
 
 // SetStatus records a worker's terminal (or current) status.
@@ -871,6 +909,28 @@ func (r *WorkerRegistry) WaitCompletions(ctx context.Context, tick func()) ([]Wo
 			return nil, ctx.Err()
 		}
 	}
+}
+
+// Report queues a running worker's interim message with the completions, so a
+// waiting lead wakes on it and finish_scan refuses while it is unread.
+func (r *WorkerRegistry) Report(name, text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.completions = append(r.completions, WorkerCompletionText{Name: name, Text: "[interim report, still running] " + capText(text)})
+	r.notifyLocked()
+}
+
+// Order delivers a lead order to one running worker. False when it has no
+// invocation running (nothing would drain it).
+func (r *WorkerRegistry) Order(name, text string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.workers[name]
+	if w == nil || r.inflight[name] == 0 {
+		return false
+	}
+	w.Inbox().PushOrder(text)
+	return true
 }
 
 // PendingCompletions is the number of finished invocations not yet collected.

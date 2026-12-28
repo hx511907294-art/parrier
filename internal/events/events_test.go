@@ -70,6 +70,7 @@ func TestEventShapesExact(t *testing.T) {
 		{"agent_finished", NewAgentFinished("lead", AgentCompleted), `{"type":"agent_finished","name":"lead","status":"completed"}`},
 		{"tool_result false ok", NewToolResult("exec", "c1", false, "boom"), `{"type":"tool_result","tool":"exec","call_id":"c1","ok":false,"summary":"boom"}`},
 		{"budget zero kept", NewBudget(0, 10, 0, 0, boolp(true)), `{"type":"budget_updated","spent_usd":0,"cap_usd":10,"input_tokens":0,"cached_input_tokens":0,"cost_complete":true}`},
+		{"operator message", NewOperatorMessage("lead", "look at /pay"), `{"type":"operator_message","agent":"lead","text":"look at /pay"}`},
 		{"instruction delivered", NewInstructionDelivered("lead", 1), `{"type":"instruction_delivered","agent":"lead","count":1}`},
 		{"coverage false kept", NewCoverage("s", "r", "reported", "e", false), `{"type":"coverage_recorded","surface":"s","risk_area":"r","outcome":"reported","evidence":"e","needs_follow_up":false}`},
 		{
@@ -388,5 +389,23 @@ func TestInterruptForCancelsOnlyThatAgent(t *testing.T) {
 	}
 	if ctxA.Err() == nil || ctxB.Err() != nil {
 		t.Fatal("wrong agent cancelled")
+	}
+}
+
+func TestNewMCPServerEvent(t *testing.T) {
+	for _, tc := range []struct {
+		ev   *Event
+		want string
+	}{
+		{NewMCPServer("inv", "http", 0, "boom"), `{"type":"mcp_server","name":"inv","transport":"http","tool_count":0,"error":"boom"}`},
+		{NewMCPServer("inv", "stdio", 2, ""), `{"type":"mcp_server","name":"inv","transport":"stdio","tool_count":2}`},
+	} {
+		got, err := json.Marshal(tc.ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("got  %s\nwant %s", got, tc.want)
+		}
 	}
 }

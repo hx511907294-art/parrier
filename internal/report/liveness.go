@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // EngineFileName is the liveness marker the headless engine writes at run
@@ -41,6 +43,10 @@ type EngineFile struct {
 	Created   string `json:"created"`
 	RunID     string `json:"run_id"`
 	StartedAt string `json:"started_at"`
+	// Host is the hostname (the container id under compose) PID belongs to. A
+	// pid means nothing in another container, so a reader on another host
+	// relies on the heartbeat instead. Empty in runs of older releases.
+	Host string `json:"host,omitempty"`
 }
 
 // SelfCreationToken returns this process's own creation token.
@@ -70,7 +76,15 @@ func ReadEngineFile(runDir string) (*EngineFile, error) {
 // pid+creation-token probe, else zombie. It only reads, holds no state and
 // takes no locks, so any number of engines, TUIs and guards can sweep the
 // same tree concurrently.
+//
+// The pid probe only applies on the host that wrote the marker. For an engine
+// in another container the heartbeat file decides.
 func SweepLiveness(runsDir string) map[string]LiveState {
+	host, _ := os.Hostname()
+	return sweepLiveness(runsDir, host, time.Now())
+}
+
+func sweepLiveness(runsDir, host string, now time.Time) map[string]LiveState {
 	entries, err := os.ReadDir(runsDir)
 	if err != nil {
 		return nil
@@ -86,9 +100,14 @@ func SweepLiveness(runsDir string) map[string]LiveState {
 			continue
 		}
 		state := Zombie
-		if eng, err := ReadEngineFile(dir); err == nil && eng.PID > 0 && eng.Created != "" &&
-			processMatchesToken(eng.PID, eng.Created) {
-			state = Live
+		if eng, err := ReadEngineFile(dir); err == nil && eng.PID > 0 && eng.Created != "" {
+			if eng.Host == "" || eng.Host == host {
+				if processMatchesToken(eng.PID, eng.Created) {
+					state = Live
+				}
+			} else if heartbeatFresh(dir, now) {
+				state = Live
+			}
 		}
 		out[e.Name()] = state
 	}
@@ -137,4 +156,50 @@ func lastEventIsRunFinished(path string) bool {
 		return env.Event.Type == "run_finished"
 	}
 	return false
+}
+
+const (
+	heartbeatFileName = "heartbeat"
+	heartbeatEvery    = 5 * time.Second
+	heartbeatStale    = 30 * time.Second
+)
+
+// StartHeartbeat rewrites <runDir>/heartbeat every few seconds until stop is
+// called, which removes the file. It runs beside the agent loop, so a run that
+// is paused or waiting for an approval (and writes no events) still reads as
+// live from another container.
+func StartHeartbeat(runDir string) (stop func()) {
+	path := filepath.Join(runDir, heartbeatFileName)
+	beat := func() { _ = AtomicWriteText(path, strconv.FormatInt(time.Now().UnixMilli(), 10)) }
+	beat()
+	quit, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		tick := time.NewTicker(heartbeatEvery)
+		defer tick.Stop()
+		for {
+			select {
+			case <-quit:
+				return
+			case <-tick.C:
+				beat()
+			}
+		}
+	}()
+	return func() {
+		close(quit)
+		<-done
+		_ = os.Remove(path)
+	}
+}
+
+// heartbeatFresh compares the timestamp written inside the file, not its
+// mtime: a bind mount can take mtimes from another clock.
+func heartbeatFresh(runDir string, now time.Time) bool {
+	raw, err := os.ReadFile(filepath.Join(runDir, heartbeatFileName))
+	if err != nil {
+		return false
+	}
+	ms, err := strconv.ParseInt(strings.TrimSpace(string(raw)), 10, 64)
+	return err == nil && now.Sub(time.UnixMilli(ms)).Abs() < heartbeatStale
 }

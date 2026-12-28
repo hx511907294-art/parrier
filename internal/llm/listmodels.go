@@ -19,8 +19,9 @@ const listModelsTimeout = 20 * time.Second
 // anthropicVersion is the API version header Anthropic's /v1/models requires.
 const anthropicVersion = "2023-06-01"
 
-// listModelsBodyLimit caps how much of a provider response is read.
-const listModelsBodyLimit = 1 << 20
+// listModelsBodyLimit caps how much of a provider response is read. OpenRouter
+// describes each of its hundreds of models, about 1 MiB in all.
+const listModelsBodyLimit = 16 << 20
 
 // ListModels asks a provider which model ids it serves. It exists for the
 // provider configurator's model picker and is not on the scan path.

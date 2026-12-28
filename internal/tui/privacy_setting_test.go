@@ -33,7 +33,7 @@ func TestPrivacySettingPersistsAndReachesTheRun(t *testing.T) {
 	if !m.privacy {
 		t.Fatal("a posture or model-panel save reset privacy")
 	}
-	if f, err := (providerStore{path: path}).load(); err != nil || !f.Privacy {
+	if f, err := (providerStore{Path: path}).Load(); err != nil || !f.Privacy {
 		t.Fatalf("privacy not persisted: %+v err=%v", f, err)
 	}
 	if !newModel(t.TempDir()).privacy {
@@ -45,7 +45,7 @@ func TestPrivacySettingPersistsAndReachesTheRun(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		env := NewSupervisor(cfg).env()
+		env := NewSupervisor(cfg).Env()
 		last := ""
 		for _, kv := range env { // exec uses the last value of a duplicate key
 			if v, ok := strings.CutPrefix(kv, "PARRIER_PRIVACY="); ok {

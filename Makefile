@@ -9,10 +9,17 @@ VERSION ?= 0.1.0-dev
 # Every release build uses them.
 PRIVACY := -trimpath -buildvcs=false -ldflags="-s -w -buildid= -X parrier/internal/agent.Version=$(VERSION)"
 
-.PHONY: build test vet fmt fmt-check tidy-check vuln quick check bench bench-live clean
+.PHONY: build test vet fmt fmt-check tidy-check vuln quick check bench bench-live web clean
 
 build:
 	CGO_ENABLED=0 $(GO) build $(PRIVACY) -o $(BIN) ./cmd/parrier
+
+# The dashboard's static files (needs Node). `make build` embeds them when they
+# are there and a placeholder page when not, so the Go gate never needs Node.
+web:
+	cd web && npm ci && npm run build
+	rm -rf internal/web/assets/app
+	cp -R web/out internal/web/assets/app
 
 test:
 	$(GO) test -race -count=1 ./...
@@ -21,11 +28,11 @@ vet:
 	$(GO) vet ./...
 
 fmt:
-	gofmt -w .
+	gofmt -w cmd internal
 
 # Gates fail instead of rewriting: CI and the agent hook must not edit the tree.
 fmt-check:
-	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed (run make fmt):"; echo "$$out"; exit 1; fi
+	@out=$$(gofmt -l cmd internal); if [ -n "$$out" ]; then echo "gofmt needed (run make fmt):"; echo "$$out"; exit 1; fi
 
 tidy-check:
 	$(GO) mod tidy -diff

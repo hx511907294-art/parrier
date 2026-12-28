@@ -178,13 +178,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
-  parrier:
+  parrier: &parrier
     image: __ENGINE_IMAGE__
     depends_on:
       docker-proxy: { condition: service_started }
       parrier-home-init: { condition: service_completed_successfully }
     networks: [control, egress]
-    environment:
+    environment: &parrier-env
       PARRIER_RUNS_DIR: /runs
       PARRIER_HOST_RUNS_DIR: ${PARRIER_HOST_RUNS_DIR:?run via the parrier launcher}
       PARRIER_HOST_TARGETS_DIR: ${PARRIER_HOST_TARGETS_DIR:?run via the parrier launcher}
@@ -216,6 +216,29 @@ services:
     init: true
     stdin_open: true
     tty: true
+
+  # The dashboard: `parrier web`. Same image, mounts and limits as the console,
+  # kept running. It listens on every address inside the container; the port
+  # is published on this machine only unless PARRIER_WEB_BIND says otherwise.
+  # It does not start again after a reboot, because docker-proxy, which holds
+  # the Docker socket, does not either.
+  web:
+    <<: *parrier
+    profiles: [web]
+    command: ["web", "-addr", "0.0.0.0:8787", "-targets", "/targets"]
+    ports: ["${PARRIER_WEB_BIND:-127.0.0.1}:${PARRIER_WEB_PORT:-8787}:8787"]
+    environment:
+      <<: *parrier-env
+      # Without a value, a variable is passed on only when the caller has it set.
+      PARRIER_MODEL:
+      PARRIER_API_KEY:
+      PARRIER_API_BASE:
+      PARRIER_PROTOCOL:
+      PARRIER_WEB_ALLOWED_HOSTS:
+      PARRIER_WEB_MAX_RUNS:
+    restart: on-failure
+    stdin_open: false
+    tty: false
 '@
 $compose = $compose.Replace('__ENGINE_IMAGE__', $EngineImage).
                     Replace('__PROXY_IMAGE__',  $ProxyImage).
@@ -260,7 +283,28 @@ switch ($args[0]) {
     # new release's pinned tags, rewrites this launcher and pulls the images.
     # Pulling alone would only refresh the tag already installed.
     'update' { Invoke-RestMethod https://parrier.udp.re/install.ps1 | Invoke-Expression; exit $LASTEXITCODE }
-    'down'   { & docker compose -f $compose down; exit $LASTEXITCODE }
+    'down'   { & docker compose -f $compose --profile web down; exit $LASTEXITCODE }
+    # The dashboard keeps running in the background. Stopping it stops its scans.
+    'web' {
+        $sub = [string]$args[1]
+        if ($sub -eq '') {
+            & docker compose -f $compose up -d web
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $port = if ($env:PARRIER_WEB_PORT) { $env:PARRIER_WEB_PORT } else { '8787' }
+            Write-Host "dashboard: http://localhost:$port"
+            & docker compose -f $compose exec -T web parrier web status
+        } elseif ($sub -eq 'stop') {
+            & docker compose -f $compose stop web
+        } elseif ($sub -eq 'logs') {
+            & docker compose -f $compose logs -f web
+        } elseif ($sub -in 'status', 'reset-password') {
+            & docker compose -f $compose exec -T web parrier web $sub
+        } else {
+            [Console]::Error.WriteLine('usage: parrier web [stop | logs | status | reset-password]')
+            exit 1
+        }
+        exit $LASTEXITCODE
+    }
 }
 
 $runArgs = @('compose', '-f', $compose, 'run', '--rm')
@@ -328,6 +372,7 @@ Write-Host "  $Grn$GOk installed$Rst  ${Dim}v$Version$Rst"
 Write-Host ''
 Write-Host "  ${Bold}start$Rst          parrier chat"
 Write-Host "  ${Bold}model$Rst          /model in the console: pick a provider, paste a key"
+Write-Host "  ${Bold}dashboard$Rst      parrier web"
 Write-Host "  ${Bold}update$Rst         parrier update"
 if ($pathAdded) {
     Write-Host ''

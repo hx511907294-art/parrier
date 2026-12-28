@@ -14,7 +14,7 @@ on the host except `docker compose`. Alpha, PolyForm Noncommercial license.
 
 | Path | What lives there |
 | --- | --- |
-| `cmd/parrier` | The binary: console (TUI), CLI and engine |
+| `cmd/parrier` | The binary: console (TUI), dashboard, CLI and engine |
 | `cmd/parrier-dockerproxy` | Allowlisting Docker API proxy, the only holder of the socket |
 | `cmd/parrier-bench` | Offline scripted benchmark, regression gate |
 | `internal/agent` | Lead loop, workers, lifecycle tools, approvals, resume |
@@ -22,17 +22,22 @@ on the host except `docker compose`. Alpha, PolyForm Noncommercial license.
 | `internal/sandbox` | The only execution boundary; `DefaultImage` holds the release version |
 | `internal/config` | All settings and `PARRIER_*` variables |
 | `internal/llm` | Model providers and pricing |
+| `internal/launch` | Starts engine processes; saved providers, roles and settings (console and dashboard) |
 | `internal/tui` | The console |
+| `internal/web` | The dashboard's server: login, runs, settings, notifications, tunnel |
+| `web/` | The dashboard's pages (Next.js), embedded in the binary by `make web` or the image build |
 | `internal/events` | NDJSON event and control contract ([docs/EVENTS.md](docs/EVENTS.md)) |
 | `internal/report` | Markdown, JSON and CSV reports |
 | `internal/privacy` | Reversible masking of target data before it reaches the model |
 | `internal/policy` | Target admission: bans and exemptions |
 | `internal/android`, `frida`, `caido`, `proxy` | Android devices, Frida, Caido sidecar, proxy pool |
+| `internal/mcpbridge` | Operator MCP servers ([docs/MCP.md](docs/MCP.md)) |
 | `internal/repostate` | Tests that keep these docs, the specs and version pins honest |
 | `skills/` | ~80 markdown playbooks loaded by the agents |
 | `benchmarks/` | Fixtures and checked-in scoreboards for `make bench` |
 | `docs/` | Design docs; `docs/site` is the Astro site generated from them |
 | `docs/superpowers/` | Specs and plans for changes ([README](docs/superpowers/specs/README.md)) |
+| `third_party/` | Exact copies of modules that are no longer published; never edit or format them |
 | `install/`, `packaging/` | Installers and the Windows release build |
 
 Deeper reading, as needed: [docs/RUNTIME.md](docs/RUNTIME.md) (how a scan
@@ -49,6 +54,8 @@ make fmt            # fix formatting
 make vuln           # govulncheck (CI runs it too)
 ./parrier.sh dev    # build the working tree and open the console
 ```
+
+Dashboard: `cd web && npm ci && npm run dev`, with `go run ./cmd/parrier web` beside it.
 
 Go version comes from `go.mod`. The docs site needs Node: `cd docs/site && npm ci && npm run build`.
 

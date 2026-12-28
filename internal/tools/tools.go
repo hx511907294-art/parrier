@@ -306,22 +306,18 @@ type skillHit struct {
 
 const (
 	defaultSkillLimit = 8
-	// search/inline tuning. Weighted so a lone blob term (1) or two of them (2)
-	// is not enough to dump a body, while a name hit (3+1..2 blob = 4+) or an
-	// adjacency phrase (pair bonus 4/3 on top of its terms) clears the bar.
+	// Lowest top score that may inline a body; confident also requires rare terms.
 	skillInlineMinScore = 5
 	// A skill body bigger than this is cut before inlining so one enormous
 	// skill cannot swallow the turn; load_skill pages through the whole thing.
 	skillInlineMaxBytes = 6 * 1024
 	// load_skill page size; offset reaches the rest of a longer body.
 	skillLoadMaxBytes = 20 * 1024
-	// ponytail: plain term counts, no IDF weighting. A two-word vague query whose
-	// rare-ish word lands in some skill's name ("web app" -> electron-desktop-apps)
-	// can still inline a mediocre body. Upgrade to IDF scores if that shows up.
 )
 
 // RankSkills scores every skill against the query words found in its name,
-// description, triggers and mitre metadata, with name hits counting for more.
+// description, triggers, mitre metadata and body, with name hits counting for
+// most and body-only mentions for least.
 //
 // A confident top hit is delivered inline: the body is appended above the
 // ranked list. Models reliably call search_skills but not the follow-up
@@ -372,10 +368,11 @@ func (c *Catalog) marginClear(hits []skillHit) bool {
 }
 
 // confident reports whether the query earned an inline body: the top hit must
-// clear skillInlineMinScore and at least one query term must be rare in the
-// catalog. Filler words ("security", "testing") match dozens of skills, so a
-// hit built only from them is a generic query, not a confident one — they still
-// score high on blob and adjacency bonuses alone.
+// clear skillInlineMinScore and the query must be specific: a one-word query
+// needs that word rare in the catalog, a longer one needs two rare words.
+// Filler words ("security", "testing") match dozens of skills, so a hit built
+// only from them is a generic query, not a confident one — they still score
+// high on body and adjacency bonuses alone.
 func (c *Catalog) confident(terms []string, topScore float64) bool {
 	if topScore < skillInlineMinScore {
 		return false
@@ -393,7 +390,7 @@ func (c *Catalog) confident(terms []string, topScore float64) bool {
 			// Rarity is measured on the curated metadata, not the body: a term
 			// is specific when few skills are ABOUT it, not when few mention it
 			// in passing. (The body inflated df and made every term look common.)
-			if strings.Contains(sk.metaHaystack, t) {
+			if hasWordPrefix(sk.metaHaystack, t) {
 				df++
 			}
 		}
@@ -408,8 +405,8 @@ func (c *Catalog) confident(terms []string, topScore float64) bool {
 
 // rankSkills scores every skill against terms and returns the hits best first.
 // Scoring is IDF-weighted (a term's rarity across the catalog sets its value)
-// and word-boundary aware on names: a term that is a WHOLE token of the skill
-// name ("sql" in sql-injection) is the strongest signal, a name substring is
+// and word-boundary aware everywhere: a term that is a WHOLE token of the skill
+// name ("sql" in sql-injection) is the strongest signal, a name-token prefix is
 // weaker, and a bare body mention is weighted only by rarity. This kills the
 // two classic false positives: "sql injection" ranking nosql-injection first
 // (sql is not a whole token there), and generic words like "misconfiguration"
@@ -433,10 +430,10 @@ func (c *Catalog) rankSkills(terms []string) []skillHit {
 			if tokensOf[name][t] {
 				nameDF[t]++
 			}
-			if strings.Contains(sk.metaHaystack, t) {
+			if hasWordPrefix(sk.metaHaystack, t) {
 				metaDF[t]++
 			}
-			if strings.Contains(sk.haystack, t) {
+			if hasWordPrefix(sk.haystack, t) {
 				bodyDF[t]++
 			}
 		}
@@ -460,14 +457,14 @@ func (c *Catalog) rankSkills(terms []string) []skillHit {
 			case tokens[t]:
 				score += 5 * nameIDF(t) // whole-token name match, weighted by name rarity
 				hit = true
-			case strings.Contains(nameLower, t):
-				score += 2 * nameIDF(t) // substring of the name
+			case hasWordPrefix(nameLower, t):
+				score += 2 * nameIDF(t) // prefix of a name token
 				hit = true
 			}
-			if strings.Contains(sk.metaHaystack, t) {
+			if hasWordPrefix(sk.metaHaystack, t) {
 				score += 3 * metaIDF(t) // curated metadata: what the skill is about
 				hit = true
-			} else if strings.Contains(sk.haystack, t) {
+			} else if hasWordPrefix(sk.haystack, t) {
 				score += bodyIDF(t) // body-only mention: what it merely names
 				hit = true
 			}
@@ -483,11 +480,11 @@ func (c *Catalog) rankSkills(terms []string) []skillHit {
 		for i := 0; i+1 < len(terms); i++ {
 			pair := terms[i] + " " + terms[i+1]
 			switch {
-			case strings.Contains(nameLower, pair):
+			case hasWordPrefix(nameLower, pair):
 				score += 4
-			case strings.Contains(sk.metaHaystack, pair):
+			case hasWordPrefix(sk.metaHaystack, pair):
 				score += 5 // exact phrase in the curated metadata: strongly topical
-			case strings.Contains(sk.haystack, pair):
+			case hasWordPrefix(sk.haystack, pair):
 				score += 1
 			}
 		}
@@ -507,8 +504,8 @@ func (c *Catalog) rankSkills(terms []string) []skillHit {
 		}
 	}
 	sort.Slice(hits, func(i, j int) bool {
-		ci := strings.Contains(c.skills[hits[i].name].haystack, rarest)
-		cj := strings.Contains(c.skills[hits[j].name].haystack, rarest)
+		ci := hasWordPrefix(c.skills[hits[i].name].haystack, rarest)
+		cj := hasWordPrefix(c.skills[hits[j].name].haystack, rarest)
 		if ci != cj {
 			return ci
 		}
@@ -518,6 +515,30 @@ func (c *Catalog) rankSkills(terms []string) []skillHit {
 		return hits[i].name < hits[j].name
 	})
 	return hits
+}
+
+// hasWordPrefix reports whether term occurs in s at the start of a word, so
+// "rce" does not match "source" nor "sql" "nosql", while "upload" still
+// matches "uploads". A term that opens with punctuation (".net") is its own
+// boundary.
+func hasWordPrefix(s, term string) bool {
+	if term == "" {
+		return false
+	}
+	isWord := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) }
+	first, _ := utf8.DecodeRuneInString(term)
+	for from := 0; ; {
+		i := strings.Index(s[from:], term)
+		if i < 0 {
+			return false
+		}
+		i += from
+		prev, _ := utf8.DecodeLastRuneInString(s[:i])
+		if i == 0 || !isWord(first) || !isWord(prev) {
+			return true
+		}
+		from = i + 1
+	}
 }
 
 // nameTokens splits a skill name into whole lowercase tokens on non-letter

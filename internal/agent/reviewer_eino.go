@@ -53,9 +53,13 @@ var coverageProfileClasses = map[string][]string{
 // coverage rows carry vuln_class/identity/depth when the lead recorded them,
 // which is exactly what the gap-finder paragraph asks the model to check
 // before raising a gap, so it does not re-flag an already-tested class.
-func reviewerInstruction(target string, findings, coverage []byte, skillPrompt string) string {
+func reviewerInstruction(target, instruction string, findings, coverage []byte, skillPrompt string) string {
+	operator := instructionBlock(instruction)
+	if operator != "" {
+		operator += "Judge the evidence against it. Do not raise a gap for anything it puts out of scope.\n\n"
+	}
 	return fmt.Sprintf(`You are the Parrier reviewer for %s.
-Review the consolidated evidence below. You have read-only tools: read_file, load_skill, cve_search. You do not have finish_scan, network/browser tools, or any tool that can mutate findings, coverage, or external state.
+%sReview the consolidated evidence below. You have read-only tools: read_file, load_skill, cve_search. You do not have finish_scan, network/browser tools, or any tool that can mutate findings, coverage, or external state.
 Check for unsupported claims, missing reproduction evidence, contradictory coverage, severity inflation, and unexamined surfaces.
 
 Gap finder: this is a recall lever, not a style check. For every surface in COVERAGE, look at its vuln_class/identity/depth fields (when the lead recorded them) alongside FINDINGS. Prefer these canonical classes when a surface's type suggests them: %s.
@@ -72,7 +76,7 @@ FINDINGS:
 COVERAGE:
 %s
 
-Shared notes are in notes.md. %s`, target, strings.Join(canonicalVulnClasses, ", "), findings, coverage, skillPrompt)
+Shared notes are in notes.md. %s`, target, operator, strings.Join(canonicalVulnClasses, ", "), findings, coverage, skillPrompt)
 }
 
 // reviewerDeps is what the standalone reviewer needs: a read-only pass over
@@ -168,7 +172,7 @@ func runReviewEino(ctx context.Context, deps reviewerDeps) (ReviewVerdict, error
 			next: softenToolError(t), ctrl: deps.ctrl, agentID: "reviewer", meter: deps.meter,
 			activity: deps.activity, lifecycle: state, loop: loop,
 			onResult: func(toolName, callID string, ok bool, summary string) {
-				deps.emit(events.NewToolResult(toolName, callID, ok, summary))
+				deps.emit(events.NewToolResult(toolName, callID, ok, summary).By("reviewer"))
 			},
 		})
 	}
@@ -184,6 +188,7 @@ func runReviewEino(ctx context.Context, deps reviewerDeps) (ReviewVerdict, error
 	gate.SetCompaction(deps.settings.Compaction)
 	gate.meter = deps.meter
 	gate.agentID = "reviewer"
+	gate.textFeedback = textOnlyFeedbackFor("submit_review")
 	gate.streaming = deps.settings.Stream
 	gate.emit = deps.emit
 	gate.streamMessages = true
@@ -192,7 +197,7 @@ func runReviewEino(ctx context.Context, deps reviewerDeps) (ReviewVerdict, error
 	gate.loop = loop
 
 	findings, coverage := reviewEvidence(deps.lifecycle)
-	instruction := reviewerInstruction(deps.target, findings, coverage, deps.catalog.Prompt())
+	instruction := reviewerInstruction(deps.target, deps.lifecycle.instruction, findings, coverage, deps.catalog.Prompt())
 	agent, err := NewChatAgent(ctx, BuildConfig{
 		Name: "reviewer", Description: "Parrier consolidated reviewer",
 		Instruction: instruction, Model: gate, Tools: gated,

@@ -33,6 +33,7 @@ Everything runs in disposable containers, never on your machine.
 - **Web, API, host.** Crawling, recon, injection and auth probes, identity replay across roles.
 - **Android.** APK analysis, Frida hooks, SSL unpinning, traffic capture.
 - **Proxy pool.** Rotates your own proxies when a site blocks the agent.
+- **MCP servers.** Add your own tools in the dashboard, and the agents must use them. [docs/MCP.md](docs/MCP.md)
 - **Any model, set up in the console.** 13 provider presets, live model lists per key, a model per agent role, budget caps.
 - **Reports.** Markdown, JSON and CSV, one file per finding.
 
@@ -88,6 +89,30 @@ To run from source instead, clone the repo and use `./parrier.sh build` then
 
 ---
 
+## Dashboard
+
+```bash
+parrier web                  # start it, then open http://localhost:8787
+parrier web stop             # stop it, and the scans it is running
+parrier web logs             # what it is doing
+parrier web reset-password   # forget the password
+```
+
+Several scans at once, their agents live, approvals, reports, and settings for models,
+roles, proxies, MCP servers and Discord, Slack or Telegram messages. The first visit sets the password,
+and only counts from `localhost`. After a reboot, run `parrier web` again.
+
+To use it from another machine:
+
+- **SSH:** `ssh -L 8787:127.0.0.1:8787 user@host`, then open `http://localhost:8787`.
+- **Cloudflare Tunnel:** Settings, Remote access. No account needed for a quick tunnel.
+- **Tailscale:** `tailscale serve 8787` on the host, and add its name to the allowed host
+  names in the same place.
+
+Whoever gets in controls Parrier, so set the password before you open it to a network.
+
+---
+
 ## Command line
 
 ```bash
@@ -101,7 +126,7 @@ parrier --resume <run-name>
 ```
 
 Flags: `--scan-mode quick|standard|deep`, `--instruction`, `--max-budget`, `--max-turns`,
-`--model`, `--attach`, `--run-name`, `--output`. Parrier runs in a container, so paths are
+`--model`, `--attach`, `--run-name`, `--output`, `--mcp`. Parrier runs in a container, so paths are
 container paths: a file copied to `~/.parrier/targets/` (`targets/` in a source checkout)
 is `/targets/<file>`, read-only, and a run is resumed by its folder name. From source, use
 `./parrier.sh` in place of `parrier`.
@@ -192,6 +217,9 @@ container. All options are in [`internal/config/config.go`](internal/config/conf
 | `PARRIER_PRIVACY` | `mask` hides hosts, emails and IPs from the model |
 | `PARRIER_TARGET_ALLOW` `PARRIER_TARGET_BANS` | Scope |
 | `PARRIER_APPROVAL_POLICY` | JSON, e.g. `{"mode":"supervised"}`; modes `auto` `supervised` `manual` |
+| `PARRIER_WEB_PORT` `PARRIER_WEB_BIND` | Dashboard port (`8787`) and the address it is published on (`127.0.0.1`) |
+| `PARRIER_WEB_ALLOWED_HOSTS` | Extra host names the dashboard answers to, separated by commas |
+| `PARRIER_WEB_MAX_RUNS` | Dashboard scans at the same time (`2`); the rest wait in a queue |
 
 ---
 
@@ -210,12 +238,13 @@ container. All options are in [`internal/config/config.go`](internal/config/conf
 ```bash
 ./parrier.sh dev     # build the working tree and open the console
 make check           # the full quality gate, same as CI
+make web             # build the dashboard's pages into the binary (needs Node)
 ```
 
 Before contributing, read [AGENTS.md](AGENTS.md), [docs/STATE.md](docs/STATE.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-More: [parrier.udp.re](https://parrier.udp.re) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/TRANSCRIPT.md](docs/TRANSCRIPT.md)
+More: [parrier.udp.re](https://parrier.udp.re) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/MCP.md](docs/MCP.md) · [docs/TRANSCRIPT.md](docs/TRANSCRIPT.md)
 
 ---
 

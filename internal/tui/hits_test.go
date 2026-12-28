@@ -517,17 +517,17 @@ func TestTranscriptClickFocusesWithoutKey(t *testing.T) {
 // has to travel through the frame's hit table.
 func providersPanelForModel(t *testing.T) *model {
 	t.Helper()
-	store := providerStore{path: filepath.Join(t.TempDir(), "providers.json")}
+	store := providerStore{Path: filepath.Join(t.TempDir(), "providers.json")}
 	second := sampleProfile()
 	second.ID, second.Label = "second", "Second"
 	third := sampleProfile()
 	third.ID, third.Label = "third", "Third"
 	profiles := []providerProfile{sampleProfile(), second, third}
-	if err := store.save(providerStoreFile{Selected: "deepseek", Profiles: profiles}); err != nil {
+	if err := store.Save(providerStoreFile{Selected: "deepseek", Profiles: profiles}); err != nil {
 		t.Fatalf("save: %v", err)
 	}
 	m := newModel(t.TempDir())
-	m.providersPath = store.path
+	m.providersPath = store.Path
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 40})
 	m.openPanel()
 	m.render()

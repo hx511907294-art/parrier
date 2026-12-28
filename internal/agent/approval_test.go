@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -150,19 +151,17 @@ func TestApprovalForbiddenNeverInterrupts(t *testing.T) {
 	var counter int32
 	matrix, _ := NewPolicyMatrix("")
 	gated := NewApprovalTool(recorderTool{name: "exec_command", ran: &counter}, matrix, "lead")
-	// A destructive shell shape classifies FORBIDDEN -> refuse with an error,
-	// never a StatefulInterrupt.
+	// A destructive shell shape classifies FORBIDDEN -> refuse in the tool
+	// result, never a StatefulInterrupt.
 	out, err := gated.InvokableRun(ctx, `{"command":"rm -rf /"}`)
-	if err == nil {
-		t.Fatalf("forbidden call must error, got %q", out)
+	if err != nil {
+		t.Fatalf("forbidden call must not fail the agent: %v", err)
 	}
 	if atomic.LoadInt32(&counter) != 0 {
 		t.Fatal("forbidden call must not execute the tool")
 	}
-	var sig interface{ Error() string }
-	_ = sig
-	if !strings.Contains(err.Error(), "FORBIDDEN") {
-		t.Fatalf("error should name the forbidden class: %v", err)
+	if !strings.Contains(out, "FORBIDDEN") {
+		t.Fatalf("result should name the forbidden class: %q", out)
 	}
 }
 
@@ -181,5 +180,20 @@ func TestApprovalSessionScopeRemembers(t *testing.T) {
 	dec, ok := d.lookup("exec_command")
 	if !ok || !dec.Approved {
 		t.Fatalf("session decision not remembered: ok=%v dec=%+v", ok, dec)
+	}
+}
+
+// The operator must see what an approval lets run, without identity secrets.
+func TestApprovalEventCarriesRedactedArgs(t *testing.T) {
+	ev := newApprovalRequested(&ApprovalRequest{Tool: "exec_command", Args: `{"command":"id"}`})
+	if ev.Args["command"] != "id" {
+		t.Errorf("args = %v", ev.Args)
+	}
+	for name := range identitySecretTools {
+		gate := &ApprovalTool{matrix: &PolicyMatrix{}}
+		ev := newApprovalRequested(gate.request(name, `{"token":"s3cret-value"}`))
+		if strings.Contains(fmt.Sprint(ev.Args), "s3cret-value") {
+			t.Errorf("%s: approval event leaks the token", name)
+		}
 	}
 }

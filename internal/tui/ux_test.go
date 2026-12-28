@@ -39,8 +39,8 @@ func TestWelcomeUXNextActionAndRoleSummary(t *testing.T) {
 
 func TestRoleModelsPanelUXTabsAndBreadcrumbs(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "providers.json")
-	store := providerStore{path: path}
-	if err := store.save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles()}); err != nil {
+	store := providerStore{Path: path}
+	if err := store.Save(providerStoreFile{Selected: "lead", Profiles: roleTestProfiles()}); err != nil {
 		t.Fatal(err)
 	}
 	p := newProvidersPanel(store, newTheme(true))
@@ -92,7 +92,7 @@ func TestRoleModelsPanelUXTabsAndBreadcrumbs(t *testing.T) {
 
 func TestUXCopyEmptyStatesAndAssignmentFeedback(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "providers.json")
-	store := providerStore{path: path}
+	store := providerStore{Path: path}
 	p := newProvidersPanel(store, newTheme(true))
 	p.setWidth(150)
 	p.stage = stageKey

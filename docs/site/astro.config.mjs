@@ -44,6 +44,7 @@ export default defineConfig({
 						{ label: 'Command line', slug: 'guides/command-line' },
 						{ label: 'Android', slug: 'guides/android' },
 						{ label: 'Proxy pool', slug: 'guides/proxy-pool' },
+						{ label: 'MCP servers', slug: 'guides/mcp-servers' },
 						{ label: 'Scope and safety', slug: 'guides/safety' },
 						{ label: 'Container runtime', slug: 'guides/container-runtime' },
 						{ label: 'Privacy gateway', slug: 'guides/privacy-gateway' },

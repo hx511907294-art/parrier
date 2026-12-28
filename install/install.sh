@@ -191,13 +191,13 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
-  parrier:
+  parrier: &parrier
     image: ${ENGINE_IMAGE}
     depends_on:
       docker-proxy: { condition: service_started }
       parrier-home-init: { condition: service_completed_successfully }
     networks: [control, egress]
-    environment:
+    environment: &parrier-env
       PARRIER_RUNS_DIR: /runs
       PARRIER_HOST_RUNS_DIR: \${PARRIER_HOST_RUNS_DIR:?run via the parrier launcher}
       PARRIER_HOST_TARGETS_DIR: \${PARRIER_HOST_TARGETS_DIR:?run via the parrier launcher}
@@ -229,6 +229,29 @@ services:
     init: true
     stdin_open: true
     tty: true
+
+  # The dashboard: parrier web. Same image, mounts and limits as the console,
+  # kept running. It listens on every address inside the container; the port
+  # is published on this machine only unless PARRIER_WEB_BIND says otherwise.
+  # It does not start again after a reboot, because docker-proxy, which holds
+  # the Docker socket, does not either.
+  web:
+    <<: *parrier
+    profiles: [web]
+    command: ["web", "-addr", "0.0.0.0:8787", "-targets", "/targets"]
+    ports: ["\${PARRIER_WEB_BIND:-127.0.0.1}:\${PARRIER_WEB_PORT:-8787}:8787"]
+    environment:
+      <<: *parrier-env
+      # Without a value, a variable is passed on only when the caller has it set.
+      PARRIER_MODEL:
+      PARRIER_API_KEY:
+      PARRIER_API_BASE:
+      PARRIER_PROTOCOL:
+      PARRIER_WEB_ALLOWED_HOSTS:
+      PARRIER_WEB_MAX_RUNS:
+    restart: on-failure
+    stdin_open: false
+    tty: false
 YAML
 
 # --- launcher ----------------------------------------------------------------
@@ -264,7 +287,19 @@ case "${1:-}" in
     # new release's pinned tags, rewrites this launcher and pulls the images.
     # Pulling alone would only refresh the tag already installed.
     update) exec sh -c 'curl -fsSL https://parrier.udp.re/install | sh' ;;
-    down)   exec docker compose -f "$compose" down ;;
+    down)   exec docker compose -f "$compose" --profile web down ;;
+    # The dashboard keeps running in the background. Stopping it stops its scans.
+    web)
+        case "${2:-}" in
+            "")
+                docker compose -f "$compose" up -d web
+                echo "dashboard: http://localhost:${PARRIER_WEB_PORT:-8787}"
+                exec docker compose -f "$compose" exec -T web parrier web status ;;
+            stop) exec docker compose -f "$compose" stop web ;;
+            logs) exec docker compose -f "$compose" logs -f web ;;
+            status|reset-password) exec docker compose -f "$compose" exec -T web parrier web "$2" ;;
+            *) echo "usage: parrier web [stop | logs | status | reset-password]" >&2; exit 1 ;;
+        esac ;;
 esac
 
 # Forward the caller's model and engine settings (PARRIER_MODEL, PARRIER_API_KEY,
@@ -304,6 +339,7 @@ fi
 printf '\n  %s✓ installed%s  %sv%s%s\n\n' "$GRN" "$RST" "$DIM" "$VERSION" "$RST"
 printf '  %sstart%s          parrier chat\n' "$BOLD" "$RST"
 printf '  %smodel%s          /model in the console: pick a provider, paste a key\n' "$BOLD" "$RST"
+printf '  %sdashboard%s      parrier web\n' "$BOLD" "$RST"
 printf '  %supdate%s         parrier update\n' "$BOLD" "$RST"
 # --- PATH --------------------------------------------------------------------
 # Linux: print the line to add. macOS: its default shell (zsh) reads

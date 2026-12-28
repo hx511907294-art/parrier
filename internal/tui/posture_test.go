@@ -18,7 +18,7 @@ func TestPostureCyclePersistsAndRunConfig(t *testing.T) {
 	if m.posture != "loud" {
 		t.Fatalf("posture=%q, want loud", m.posture)
 	}
-	loaded, err := (providerStore{path: m.providersPath}).load()
+	loaded, err := (providerStore{Path: m.providersPath}).Load()
 	if err != nil || loaded.Posture != "loud" {
 		t.Fatalf("persisted posture=%q err=%v", loaded.Posture, err)
 	}

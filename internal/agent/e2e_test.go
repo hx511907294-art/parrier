@@ -825,7 +825,6 @@ func graphOptions(t *testing.T, out *strings.Builder, server string, budget floa
 
 func TestE2EGraphWorkerSharesFindingsAndCoverage(t *testing.T) {
 	leadSpawn := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"map the login form and file one finding"}]}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"map the login form and file one finding"}`}}}
 	leadCoverage := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"POST /login","risk_area":"SQL injection","outcome":"reported","evidence":"worker reproduced it"}`}}}
 	leadFinish := finishReply()
 	leadFinal := finalReply()
@@ -836,7 +835,7 @@ func TestE2EGraphWorkerSharesFindingsAndCoverage(t *testing.T) {
 	workerFinish := scriptReply{prompt: 100, completion: 10, tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"found SQLi and filed it","success":true,"open_items":[]}`}}}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
+		"lead":   {leadSpawn, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
 		"worker": {workerFinding, workerImpact, workerFinish},
 	}}
 	server := script.server(t)
@@ -864,8 +863,10 @@ func TestE2EGraphWorkerSharesFindingsAndCoverage(t *testing.T) {
 	if !script.hasTool("worker", "agent_finish") {
 		t.Fatal("worker missing agent_finish")
 	}
-	if !script.hasTool("worker", "spawn_agents") {
-		t.Fatal("nested depth 1 worker should receive bounded spawn tools")
+	// Nothing dispatches a worker's own children, so it must not be offered the
+	// tool even below the depth ceiling.
+	if script.hasTool("worker", "spawn_agents") {
+		t.Fatal("worker was offered spawn_agents")
 	}
 
 	evs := parseEvents(t, out.String())
@@ -926,20 +927,18 @@ func TestE2EGraphWorkerSharesFindingsAndCoverage(t *testing.T) {
 	}
 }
 
-// The lead spawns a worker (registration), invokes it by name, which starts it
-// in the background and returns at once, then collects its completion with
-// wait_for_workers. list_agents reflects the roster.
+// The lead spawns a worker, which starts it in the background, then collects its
+// completion with wait_for_workers. list_agents reflects the roster.
 func TestE2EWorkerInvokeRunsInBackground(t *testing.T) {
 	leadCoverage := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"GET /","risk_area":"auth","outcome":"no_issue_found","evidence":"checked"}`}}}
 	leadSpawn := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"validate","task":"independent check"}]}`}}}
 	leadList := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "ls", name: "list_agents", args: `{}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "call", name: "validate", args: `{"request":"independent check"}`}}}
 	leadFinishOK := finishReply()
 	leadFinal := finalReply()
 	workerFinish := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"validation done","success":true}`}}}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadCoverage, leadSpawn, leadList, leadInvoke, waitWorkersReply(), leadFinishOK, leadFinal},
+		"lead":   {leadCoverage, leadSpawn, leadList, waitWorkersReply(), leadFinishOK, leadFinal},
 		"worker": {workerFinish},
 	}}
 	server := script.server(t)
@@ -1058,14 +1057,13 @@ func TestE2EReviewerTypedVerdictAndToolIsolation(t *testing.T) {
 
 func TestE2EGraphWorkerBudgetReserve(t *testing.T) {
 	leadSpawn := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"exploit","task":"expensive probe"}]}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "call", name: "exploit", args: `{"request":"expensive probe"}`}}}
 	leadCoverage := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"GET /","risk_area":"auth","outcome":"no_issue_found","evidence":"checked"}`}}}
 	leadFinish := finishReply()
 	leadFinal := finalReply()
 	workerExpensive := scriptReply{content: "expensive text-only turn", prompt: 100, completion: 950_000}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
+		"lead":   {leadSpawn, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
 		"worker": {workerExpensive},
 	}}
 	server := script.server(t)
@@ -1116,14 +1114,13 @@ func TestE2EGraphWorkerBudgetReserve(t *testing.T) {
 
 func TestE2EGraphChildTurnCap(t *testing.T) {
 	leadSpawn := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"one turn only"}]}`}}}
-	leadInvoke := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "call", name: "recon", args: `{"request":"one turn only"}`}}}
 	leadCoverage := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "cov", name: "record_coverage", args: `{"surface":"GET /","risk_area":"auth","outcome":"no_issue_found","evidence":"lead checked"}`}}}
 	leadFinish := finishReply()
 	leadFinal := finalReply()
 	workerCoverage := scriptReply{prompt: 100, completion: 5, tools: []scriptTool{{id: "wcov", name: "record_coverage", args: `{"surface":"GET /worker","risk_area":"auth","outcome":"no_issue_found","evidence":"worker checked"}`}}}
 
 	script := &routingProvider{queues: map[string][]scriptReply{
-		"lead":   {leadSpawn, leadInvoke, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
+		"lead":   {leadSpawn, waitWorkersReply(), leadCoverage, leadFinish, leadFinal},
 		"worker": {workerCoverage},
 	}}
 	server := script.server(t)

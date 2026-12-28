@@ -40,19 +40,21 @@ in both modes.
 | `agent_thought_delta` | `agent`, `text` | Streamed piece of the reasoning trace, with the same rules as `agent_message_delta`. Thought deltas arrive before answer deltas of the same reply, and the full `agent_thought` supersedes them. |
 | `agent_stream_reset` | `agent` | Discard the agent's partial answer and thought. Sent when a streamed reply is not kept: the stream failed mid-way and the call is retried, or the reply was discarded (for example a text-only reply that gets re-prompted). Partials that a full event supersedes are not reset. |
 | `tool_call` | `agent`, `tool`, `args` (JSON object) | Emitted for every agent. |
-| `tool_result` | `tool`, `call_id`, `ok`, `summary` (≤300 chars) | `ok` reflects the actual tool result. |
+| `tool_result` | `agent`, `tool`, `call_id`, `ok`, `summary` (≤300 chars) | `ok` reflects the actual tool result. |
 | `finding_recorded` | see below | Rich v2 shape. Emitted for a confirmed finding — `record_finding` creates one directly confirmed. |
 | `finding_lead_recorded` | same shape as `finding_recorded` | `record_lead` filed an unconfirmed finding (`Status=="lead"`). Leads are excluded from `vulnerabilities.json`/CSV/the executive report until confirmed; they are written to `leads.json` for audit. |
 | `finding_status_changed` | `finding_id`, `from`, `to` | A finding's `Status` or `ImpactStatus` transitioned, e.g. `lead`→`confirmed` (via `confirm_finding`), `lead`→`rejected` (via `drop_lead`), `impact:unproven`→`impact:proven`/`impact:not_exploitable` (via `record_impact` or a successful `pursue_finding`). |
 | `pursuit_started` | `finding_id`, `worker` | `pursue_finding` handed a confirmed medium+ finding to the worker that owns it (or a fresh `validate`-role worker) to try to prove impact. |
 | `impact_proven` | `finding_id`, `worker` | `pursue_finding`'s invocation ended with the finding's `ImpactStatus` set to `proven`. |
-| `objective_met` | `pattern`, `finding_id` | Once, by the matching finding. |
+| `objective_met` | `pattern`, `finding_id` | Once, by the matching confirmed finding (on recording, or when a matching lead is confirmed). |
 | `task_done` | `finding_id`, `title`, `severity`, `text` | Stop-when-done (`PARRIER_STOP_WHEN_DONE`): the lead called `task_done` citing a confirmed finding; `text` is its one-line reason. Followed by `scan_completed`. |
 | `scan_completed` | `executive_summary`, `methodology`, `technical_analysis` | Emitted when `finish_scan` succeeds. |
 | `coverage_recorded` | `surface`, `risk_area`, `outcome`, `evidence`, `needs_follow_up` | Outcome: `reported`\|`no_issue_found`\|`ruled_out`\|`not_applicable`\|`needs_follow_up`. When `PARRIER_COVERAGE_PROFILE` is not `light`, `finish_scan` requires a row like this for every surface × class the profile names (see [docs/RUNTIME.md](RUNTIME.md)); the event shape itself is unchanged by the profile. |
+| `operator_message` | `agent`, `text` | What the operator told that agent (`steer` or `instruction`), as received. Comes before the matching `instruction_delivered`, or before the `control` notice that says it was not delivered. |
 | `instruction_delivered` | `agent`, `count` | Emitted when a model call reads queued operator text. |
 | `usage_updated` | `agent`, `spent_usd`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_hit_pct`, `elapsed_ms` | Per-agent cumulative, after every metered turn. |
 | `budget_updated` | `spent_usd`, `cap_usd`, `input_tokens`, `cached_input_tokens`, `cost_complete` | Run totals. `cost_complete=false` means pricing is unknown/partial. |
+| `mcp_server` | `name`, `transport` (`stdio`\|`http`), `tool_count`, `error` (optional) | One per selected MCP server, at run start. `error` is set when the server did not come up; it contributes no tools and the run goes on. A server that dies mid-run gets a second one, with `tool_count` 0 and `error` the exit text. Env and header values never appear. |
 | `run_finished` | `status`, `reason`, `elapsed_ms`, `totals` | Last event. Status: `completed`\|`max_turns`\|`seized`\|`budget_cap`\|`text_only_stop`\|`exited_error`. |
 
 ### `finding_recorded` fields
@@ -114,7 +116,7 @@ unknown `type` values:
 
 | `type` | Fields | Notes |
 |---|---|---|
-| `decision_requested` | `id`, `agent`, `tool`, `text`/`question`, `options` (decision only), `default` (decision only), `risk` (approval only), `reason` (approval only), `deadline_ms` (decision only) | One per paused interrupt: an approval (`tool` = the gated tool name, `risk` set) or a `request_decision` call (`tool: "request_decision"`, `options`/`default` set). |
+| `decision_requested` | `id`, `agent`, `tool`, `text`/`question`, `options` (decision only), `default` (decision only), `args` (approval only, the redacted arguments as in `tool_call`), `risk` (approval only), `reason` (approval only), `deadline_ms` (decision only) | One per paused interrupt: an approval (`tool` = the gated tool name, `risk` set) or a `request_decision` call (`tool: "request_decision"`, `options`/`default` set). |
 | `decision_resolved` | `id`, `decision`, `scope`, `agent` (who resolved it) | Answers the matching `decision_requested`. |
 
 `agent_steered`, `agent_interrupted`, and `checkpoint_saved` are **not**

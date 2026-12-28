@@ -78,7 +78,7 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: "no"
 
-  parrier:
+  parrier: &parrier
     build:
       context: .
       dockerfile: docker/Dockerfile
@@ -131,6 +131,29 @@ services:
     init: true
     stdin_open: true
     tty: true
+
+  # The dashboard: `parrier web`. Same image, mounts and limits as the console,
+  # kept running. It listens on every address inside the container; the port
+  # is published on this machine only unless PARRIER_WEB_BIND says otherwise.
+  # It does not start again after a reboot, because docker-proxy, which holds
+  # the Docker socket, does not either.
+  web:
+    <<: *parrier
+    profiles: [web]
+    command: ["web", "-addr", "0.0.0.0:8787", "-targets", "/targets"]
+    ports: ["${PARRIER_WEB_BIND:-127.0.0.1}:${PARRIER_WEB_PORT:-8787}:8787"]
+    environment:
+      <<: *parrier-env
+      # Without a value, a variable is passed on only when the caller has it set.
+      PARRIER_MODEL:
+      PARRIER_API_KEY:
+      PARRIER_API_BASE:
+      PARRIER_PROTOCOL:
+      PARRIER_WEB_ALLOWED_HOSTS:
+      PARRIER_WEB_MAX_RUNS:
+    restart: on-failure
+    stdin_open: false
+    tty: false
 
   # Dev loop: `parrier.ps1 dev [args]` or `parrier.sh dev [args]`. Compiles the
   # bind-mounted tree on each start, so a code change costs a restart instead of

@@ -36,6 +36,19 @@ func TestListModelsOpenAI(t *testing.T) {
 	}
 }
 
+// Aggregators describe hundreds of models at length: the list passes 1 MiB.
+func TestListModelsLongList(t *testing.T) {
+	entry := `{"id":"m","description":"` + strings.Repeat("x", 4000) + `"},`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[` + strings.Repeat(entry, 500) + `{"id":"last"}]}`))
+	}))
+	defer server.Close()
+	ids, err := ListModels(context.Background(), server.URL, "secret", ProtocolOpenAI)
+	if err != nil || strings.Join(ids, ",") != "last,m" {
+		t.Errorf("ids = %v, err = %v", ids, err)
+	}
+}
+
 func TestListModelsAnthropic(t *testing.T) {
 	var gotPath, gotKey, gotVersion string
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

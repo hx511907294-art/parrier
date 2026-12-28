@@ -24,7 +24,7 @@ func TestRunModeDefaultsToFullAuto(t *testing.T) {
 	if cfg, err := m.runConfig(TargetResult{Target: "example.com", Found: true}, ""); err != nil || !cfg.Auto {
 		t.Fatalf("runConfig Auto=%v err=%v, want true", cfg.Auto, err)
 	}
-	env := strings.Join((&Supervisor{cfg: RunConfig{Auto: true}}).env(), "\n")
+	env := strings.Join(NewSupervisor(RunConfig{Auto: true}).Env(), "\n")
 	if !strings.Contains(env, "PARRIER_INTERACTIVE=0") {
 		t.Fatalf("auto env missing PARRIER_INTERACTIVE=0:\n%s", env)
 	}
@@ -45,7 +45,7 @@ func TestRunModeDefaultsToFullAuto(t *testing.T) {
 	if cfg, err := m.runConfig(TargetResult{Target: "example.com", Found: true}, ""); err != nil || cfg.Auto {
 		t.Fatalf("runConfig Auto=%v err=%v, want false", cfg.Auto, err)
 	}
-	env = strings.Join((&Supervisor{cfg: RunConfig{Auto: false}}).env(), "\n")
+	env = strings.Join(NewSupervisor(RunConfig{Auto: false}).Env(), "\n")
 	if !strings.Contains(env, "PARRIER_INTERACTIVE=1") {
 		t.Fatalf("interactive env missing PARRIER_INTERACTIVE=1:\n%s", env)
 	}

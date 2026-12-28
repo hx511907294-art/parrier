@@ -39,10 +39,29 @@ var ErrBudgetCap = errors.New("budget cap reached")
 // runtime without rebuilding the agent.
 var ErrAgentTurnLimit = errors.New("agent turn limit reached")
 
+// operatorNote and engineNote mark who is speaking in a user message. The
+// engine's reminders must never read as the operator's words.
+const (
+	operatorNote = "[USER INSTRUCTION] "
+	engineNote   = "[ENGINE NOTE] "
+	leadNote     = "[LEAD ORDER] "
+)
+
+// textOnlyFeedback is what the lead is told after each text-only reply in a row.
 var textOnlyFeedback = []string{
 	"Your previous reply used no tools. Keep working with tools; terminate via finish_scan when the report is ready.",
 	"Continue with tool calls. File confirmed findings with record_finding and record each assessed surface with record_coverage.",
 	"Terminate now — call finish_scan with the three report sections.",
+}
+
+// textOnlyFeedbackFor is the same for an agent that ends with another tool: only
+// the lead has finish_scan.
+func textOnlyFeedbackFor(finishTool string) []string {
+	return []string{
+		"Your previous reply used no tools. Keep working with tools; end with " + finishTool + " when your task is done.",
+		"Continue with tool calls. A text reply reaches nobody and does not end your work; only " + finishTool + " does.",
+		"Terminate now — call " + finishTool + ".",
+	}
 }
 
 // workersBusyFeedback is the nudge a text-only reply gets while background
@@ -93,6 +112,9 @@ type gateModel struct {
 	// end of the run: the gate asks for wait_for_workers instead.
 	workersBusy func() bool
 	busyHolds   int
+	// textFeedback is the reminder for each text-only reply in a row; one more
+	// reply than it has entries stops the agent.
+	textFeedback []string
 	// loop is shared with this agent's gateTools (nil = detection off).
 	loop *loopState
 	// turns counts model requests for this agent (1-based inside nudge).
@@ -105,8 +127,7 @@ type gateModel struct {
 	// maxTurns is the same limit Eino enforces via MaxIterations; 0 disables
 	// the turn-reserve reminder.
 	maxTurns int
-	// nudge returns engine reminders for this turn. They ride the same
-	// extra-context document as orchestrator instructions.
+	// nudge returns engine reminders for this turn, sent as one [ENGINE NOTE].
 	nudge func(turn, maxTurns int) []string
 	// inbox is the per-worker operator steer channel. The worker factory wires
 	// it; the lead has no inbox (its steer goes through TurnLoop.Push).
@@ -123,7 +144,7 @@ type gateModel struct {
 }
 
 func newGateModel(next model.BaseModel[*schema.Message], ctrl *events.Controller, onResponse func(*schema.Message)) *gateModel {
-	return &gateModel{next: next, ctrl: ctrl, onResponse: onResponse, maxChars: contextMaxChars, compaction: true}
+	return &gateModel{next: next, ctrl: ctrl, onResponse: onResponse, maxChars: contextMaxChars, compaction: true, textFeedback: textOnlyFeedback}
 }
 
 // SetCompaction toggles deterministic history compaction for benchmark
@@ -217,8 +238,15 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 		}
 		// Text that arrived since the last request (an interrupt's steer, a
 		// message during a retry) rides the next request.
+		if orders := g.drainOrders(len(in)); len(orders) > 0 {
+			msg := []*schema.Message{schema.UserMessage(leadNote + strings.Join(orders, "\n\n"))}
+			if g.privacy != nil {
+				msg = maskMessages(msg, g.privacy)
+			}
+			input = append(append([]*schema.Message(nil), input...), msg...)
+		}
 		if ops := g.drainOperator(len(in)); len(ops) > 0 {
-			msg := []*schema.Message{schema.UserMessage("[USER INSTRUCTION] " + strings.Join(ops, "\n\n"))}
+			msg := []*schema.Message{schema.UserMessage(operatorNote + strings.Join(ops, "\n\n"))}
 			if g.privacy != nil {
 				msg = maskMessages(msg, g.privacy)
 			}
@@ -302,23 +330,23 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 			} else {
 				next = append(next, schema.AssistantMessage("(empty response)", nil))
 			}
-			next = append(next, schema.UserMessage(workersBusyFeedback))
+			next = append(next, schema.UserMessage(engineNote+workersBusyFeedback))
 			input = Compact(next, g.maxChars)
 			continue
 		}
 		g.textOnly++
-		if g.textOnly > len(textOnlyFeedback) {
+		if g.textOnly > len(g.textFeedback) {
 			g.recordHistory(input, out)
 			return nil, ErrTextOnlyStop
 		}
-		feedback := textOnlyFeedback[g.textOnly-1]
+		feedback := g.textFeedback[g.textOnly-1]
 		next := append([]*schema.Message(nil), input...)
 		if out != nil && strings.TrimSpace(out.Content) != "" {
 			next = append(next, out)
 		} else {
 			next = append(next, schema.AssistantMessage("(empty response)", nil))
 		}
-		next = append(next, schema.UserMessage(feedback))
+		next = append(next, schema.UserMessage(engineNote+feedback))
 		input = Compact(next, g.maxChars)
 	}
 }
@@ -356,7 +384,8 @@ func (g *gateModel) register(ctx context.Context) (context.Context, func()) {
 	return g.ctrl.RegisterFor(ctx, g.agentID)
 }
 
-// carriedText is delivered operator text and len(in) when it was first given.
+// carriedText is delivered operator or lead text, label included, and len(in)
+// when it was first given.
 type carriedText struct {
 	at   int
 	text string
@@ -380,20 +409,26 @@ func (g *gateModel) prepare(in []*schema.Message) []*schema.Message {
 			}
 			replay = append(replay, nil)
 			copy(replay[at+1:], replay[at:])
-			replay[at] = schema.UserMessage("[USER INSTRUCTION] " + c.text)
+			replay[at] = schema.UserMessage(c.text)
 		}
 		out = replay
 	}
-	extra := g.drainOperator(len(in))
+	orders := g.drainOrders(len(in))
+	operator := g.drainOperator(len(in))
+	var engine []string
 	if g.nudge != nil {
-		extra = append(extra, g.nudge(g.turns, g.maxTurns)...)
+		engine = append(engine, g.nudge(g.turns, g.maxTurns)...)
 	}
 	if g.loop != nil {
-		extra = append(extra, g.loop.take()...)
+		engine = append(engine, g.loop.take()...)
 	}
-	if len(extra) > 0 {
-		out = append(append([]*schema.Message(nil), out...),
-			schema.UserMessage("[USER INSTRUCTION] "+strings.Join(extra, "\n\n")))
+	for _, extra := range []struct {
+		from  string
+		texts []string
+	}{{engineNote, engine}, {leadNote, orders}, {operatorNote, operator}} {
+		if len(extra.texts) > 0 {
+			out = append(append([]*schema.Message(nil), out...), schema.UserMessage(extra.from+strings.Join(extra.texts, "\n\n")))
+		}
 	}
 	if g.compaction {
 		return Compact(out, g.maxChars)
@@ -423,7 +458,7 @@ func (g *gateModel) drainOperator(base int) []string {
 		}
 	}
 	if len(operator) > 0 {
-		g.carried = append(g.carried, carriedText{at: base, text: strings.Join(operator, "\n\n")})
+		g.carried = append(g.carried, carriedText{at: base, text: operatorNote + strings.Join(operator, "\n\n")})
 		if g.emit != nil {
 			g.emit(events.NewInstructionDelivered(g.agentID, len(operator)))
 		}
@@ -434,15 +469,24 @@ func (g *gateModel) drainOperator(base int) []string {
 	return operator
 }
 
+// drainOrders takes the lead's queued orders and carries them like operator text.
+func (g *gateModel) drainOrders(base int) []string {
+	orders := g.inbox.drainOrders()
+	if len(orders) > 0 {
+		g.carried = append(g.carried, carriedText{at: base, text: leadNote + strings.Join(orders, "\n\n")})
+	}
+	return orders
+}
+
 // withState appends the pinned [RUN STATE] block to the model-visible request.
 // It runs after Compact (compaction can never drop it) and the result is never
-// recorded as history. RUN STATE and [USER INSTRUCTION] change every turn, so
+// recorded as history. RUN STATE, operator text and engine notes change every turn, so
 // the prompt-cache breakpoint goes on the last history message before them;
 // a breakpoint on the request's last message would never be read back.
 func (g *gateModel) withState(in []*schema.Message) []*schema.Message {
 	out := append([]*schema.Message(nil), in...)
 	for i := len(out) - 1; i >= 0; i-- {
-		if out[i] != nil && !strings.HasPrefix(out[i].Content, "[USER INSTRUCTION]") {
+		if out[i] != nil && !strings.HasPrefix(out[i].Content, operatorNote) && !strings.HasPrefix(out[i].Content, engineNote) && !strings.HasPrefix(out[i].Content, leadNote) {
 			out[i] = llm.CacheBreakpoint(out[i])
 			break
 		}
@@ -547,9 +591,10 @@ func (n *soloWorkNudger) next(turn, maxTurns int) []string {
 }
 
 // diminishingReturnsNudger fires a one-time convergence reminder once at least
-// one confirmed finding exists and `threshold` consecutive completed workers
-// produced no new confirmed findings. Prevents unbudgeted deep runs from
-// spinning indefinitely on secondary variants or low-value follow-ups.
+// one confirmed finding exists, `threshold` consecutive exploit workers produced
+// no new confirmed findings, and no recorded work is open. Prevents unbudgeted
+// deep runs from spinning indefinitely on secondary variants or low-value
+// follow-ups.
 type diminishingReturnsNudger struct {
 	mu            sync.Mutex
 	threshold     int
@@ -558,21 +603,24 @@ type diminishingReturnsNudger struct {
 	lastConfirmed int
 	fired         bool
 	confirmed     func() int
+	openWork      func() int
 	notify        func(string)
 }
 
-func newDiminishingReturnsNudger(threshold int, stopWhenDone bool, confirmed func() int, notify func(string)) *diminishingReturnsNudger {
+func newDiminishingReturnsNudger(threshold int, stopWhenDone bool, confirmed, openWork func() int, notify func(string)) *diminishingReturnsNudger {
 	return &diminishingReturnsNudger{
 		threshold:    threshold,
 		stopWhenDone: stopWhenDone,
 		confirmed:    confirmed,
+		openWork:     openWork,
 		notify:       notify,
 	}
 }
 
 // RecordWorkerDone updates the consecutive-dry-worker streak when a worker ends.
-func (n *diminishingReturnsNudger) RecordWorkerDone() {
-	if n == nil || n.confirmed == nil {
+// Only exploit workers count: the other roles are not sent to find new issues.
+func (n *diminishingReturnsNudger) RecordWorkerDone(role string) {
+	if n == nil || n.confirmed == nil || role != string(RoleExploit) {
 		return
 	}
 	cur := n.confirmed()
@@ -592,8 +640,9 @@ func (n *diminishingReturnsNudger) next(_, _ int) []string {
 	if n == nil {
 		return nil
 	}
+	open := n.openWork != nil && n.openWork() > 0
 	n.mu.Lock()
-	if n.fired || n.lastConfirmed == 0 || n.dryWorkers < n.threshold {
+	if n.fired || open || n.lastConfirmed == 0 || n.dryWorkers < n.threshold {
 		n.mu.Unlock()
 		return nil
 	}
@@ -606,11 +655,11 @@ func (n *diminishingReturnsNudger) next(_, _ int) []string {
 	var msg string
 	if stopWhenDone {
 		msg = fmt.Sprintf(
-			"Convergence check: %d confirmed finding(s) are already filed and the last %d completed workers produced no new findings. Do not spawn redundant workers for secondary variants (such as extra ABIs or minor caveats). If a confirmed finding already satisfies the operator's goal, call task_done(finding_id, reason) NOW; otherwise close remaining coverage and call finish_scan.",
+			"Convergence check: %d confirmed finding(s) are already filed and the last %d exploit workers produced no new findings. Do not spawn redundant workers for secondary variants (such as extra ABIs or minor caveats). If a confirmed finding already satisfies the operator's goal, call task_done(finding_id, reason) NOW; otherwise close remaining coverage and call finish_scan.",
 			confirmed, dry)
 	} else {
 		msg = fmt.Sprintf(
-			"Convergence check: %d confirmed finding(s) are already filed and the last %d completed workers produced no new findings. Do not spawn redundant workers for secondary variants — consolidate your findings, close remaining coverage, and call review_scan / finish_scan.",
+			"Convergence check: %d confirmed finding(s) are already filed and the last %d exploit workers produced no new findings. Do not spawn redundant workers for secondary variants — consolidate your findings, close remaining coverage, and call review_scan / finish_scan.",
 			confirmed, dry)
 	}
 	if notify != nil {
@@ -649,7 +698,7 @@ const (
 
 // pollingTools are legitimately called again with identical arguments.
 var pollingTools = map[string]bool{
-	"wait_agents": true, "session_read": true, "session_list": true, "proxy_status": true,
+	"wait_for_workers": true, "session_read": true, "session_list": true, "proxy_status": true,
 }
 
 // loopState is one agent's sliding window of dispatch hashes plus the one-shot
@@ -897,8 +946,9 @@ func elideOldToolResults(messages []*schema.Message, tailStart int) []*schema.Me
 	return out
 }
 
-// keepMessage is the evidence-aware retention rule. Text-only chatter is
-// droppable; anything carrying tool calls/results or evidence markers is not.
+// keepMessage is the evidence-aware retention rule. The agent's own text-only
+// chatter is droppable; user turns and anything carrying tool calls/results or
+// evidence markers are not.
 func keepMessage(msg *schema.Message) bool {
 	if msg == nil {
 		return false
@@ -908,6 +958,11 @@ func keepMessage(msg *schema.Message) bool {
 	}
 	if strings.HasPrefix(strings.TrimSpace(msg.Content), compactMarker) {
 		return false
+	}
+	// The task and the operator's steers. A steer to the lead has no prefix, so
+	// the role is the only reliable mark.
+	if msg.Role == schema.User {
+		return true
 	}
 	lower := strings.ToLower(msg.Content)
 	for _, marker := range []string{

@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"parrier/internal/events"
+	"parrier/internal/launch"
 )
 
 // runningFixture writes a real events.ndjson on disk (no child process) and
@@ -852,8 +853,7 @@ func pipeSupervisor(t *testing.T) (*Supervisor, *os.File) {
 		t.Fatalf("pipe: %v", err)
 	}
 	t.Cleanup(func() { _ = pr.Close(); _ = pw.Close() })
-	sup := &Supervisor{cfg: RunConfig{RunsDir: t.TempDir(), RunName: "run-x"}, runName: "run-x",
-		stdin: pw, started: true, done: make(chan ExitResult, 1)}
+	sup := launch.Attach(RunConfig{RunsDir: t.TempDir(), RunName: "run-x"}, pw)
 	return sup, pr
 }
 
@@ -1330,7 +1330,7 @@ func TestEchoIgnoresOtherAgentsDelivery(t *testing.T) {
 }
 
 func TestFailedSendAddsNoEcho(t *testing.T) {
-	sup := &Supervisor{cfg: RunConfig{RunsDir: t.TempDir(), RunName: "run-x"}, runName: "run-x", done: make(chan ExitResult, 1)}
+	sup := NewSupervisor(RunConfig{RunsDir: t.TempDir(), RunName: "run-x"})
 	r := echoRun(t, sup)
 	if err := r.submitDraft("hello"); err != nil {
 		t.Fatal(err)

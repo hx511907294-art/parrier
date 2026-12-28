@@ -10,21 +10,25 @@ compose` and nothing else from Parrier. There is no host execution path: the
 host ── docker compose
           │
           ├─ parrier          TUI, CLI, engine. No Docker socket.
-          │    │ DOCKER_HOST=tcp://docker-proxy:2375
+          ├─ web              The dashboard, only after `parrier web`. Same image and
+          │    │            limits as parrier, plus one published port.
+          │    │ DOCKER_HOST=tcp://docker-proxy:2375 (both)
           │    ▼
           ├─ docker-proxy   The only container holding /var/run/docker.sock.
           │    │            Forwards an allowlist of Engine API calls.
           │    ▼
-          └─ sandbox        One container per agent command, created through
-                            the proxy. Mounts only that run's workspace.
+          ├─ sandbox        One container per agent command, created through
+          │                 the proxy. Mounts only that run's workspace.
+          └─ MCP server     One long-lived sandbox container per selected stdio
+                            MCP server, for the life of the run.
 ```
 
 Networks:
 
 | Network | Members | Purpose |
 |---|---|---|
-| `parrier-control` (internal) | parrier, docker-proxy | API traffic only; no egress |
-| `parrier-egress` | parrier | LLM providers and targets |
+| `parrier-control` (internal) | parrier, web, docker-proxy | API traffic only; no egress |
+| `parrier-egress` | parrier, web | LLM providers and targets |
 | `parrier-sandbox-egress` | sandboxes | command egress; unreachable from parrier or the proxy |
 
 Mounts:
@@ -38,6 +42,28 @@ Mounts:
 | `docker-proxy:/targets` | `targets/` | read-only (symlink checks) |
 | `parrier:/home/parrier/.parrier` | named volume `parrier-home` | read-write (config, providers) |
 
+The `web` container has the same mounts as `parrier`.
+
+## The dashboard
+
+`parrier web` keeps one more container running: the console's image with the same
+mounts, no Docker socket, and port 8787 published on `127.0.0.1`. Its scans run
+inside that container, so stopping it or updating it stops them. A stopped scan
+can be resumed. It comes back by itself after a crash, not after a reboot.
+
+- **Password.** The first visit sets it, and only when the dashboard is opened as
+  `localhost`. That check trusts the `Host` header, which a client on the network
+  can forge. Set the password before you change `PARRIER_WEB_BIND`.
+- **Names.** It answers to `localhost`, IP addresses, the tunnel's name and the
+  names in `PARRIER_WEB_ALLOWED_HOSTS` or in the settings, and to nothing else.
+- **Plain HTTP.** The port has no TLS. For another machine use SSH, Tailscale or the
+  Cloudflare Tunnel instead of publishing the port on a network.
+- **Tunnel.** `cloudflared` is in the image and starts only when the operator turns it
+  on, inside the `web` container, and only once there is a password. Cloudflare
+  sees the traffic of the tunnel.
+- **Sandboxes.** On Docker Desktop a sandbox can reach the port through
+  `host.docker.internal`. The login is what protects the dashboard from it.
+
 ## What Parrier can and cannot ask the daemon for
 
 Can:
@@ -49,6 +75,15 @@ Can:
   read-only (nothing for a URL, host or IP target);
 - start, wait on, log, stop, and remove sandboxes it created;
 - pull and inspect the allowlisted sandbox image.
+
+A [stdio MCP server](MCP.md) is such a sandbox, named
+`parrier-<run>-mcp-<server>`, running `docker run --rm -i` from the sandbox
+image for as long as the run lasts, with Parrier speaking to it over stdin and
+stdout. It has the same network, mounts, capabilities and CPU, memory and PID
+limits as a command sandbox, a 512 MiB `/tmp` as its `HOME`, and only that
+server's own environment variables. It is removed when the run ends. A killed
+engine closes its stdin; if the server ignores that, remove it with
+`docker rm -f <name>`.
 
 Cannot:
 - privileged mode, host network, host PID or IPC, devices, published ports,

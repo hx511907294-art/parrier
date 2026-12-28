@@ -40,7 +40,7 @@ func typeText(m *model, s string) {
 
 func reload(t *testing.T, m *model) providerStoreFile {
 	t.Helper()
-	f, err := (providerStore{path: m.providersPath}).load()
+	f, err := (providerStore{Path: m.providersPath}).Load()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,8 @@ func TestSettingsValuesPersistSurviveProvidersAndReachEnv(t *testing.T) {
 	edit(setSandbox, 0, "img:1")
 
 	want := engineSettings{TargetAllow: "a.com,b.com", TargetBans: "evil.com", MaxTurns: 40, MaxAgents: 3, SandboxImage: "img:1"}
-	if m.eng != want || reload(t, m).engineSettings != want {
-		t.Fatalf("not persisted: model=%+v file=%+v", m.eng, reload(t, m).engineSettings)
+	if m.eng != want || reload(t, m).EngineSettings != want {
+		t.Fatalf("not persisted: model=%+v file=%+v", m.eng, reload(t, m).EngineSettings)
 	}
 
 	// A /model save must not wipe them.
@@ -152,8 +152,8 @@ func TestSettingsValuesPersistSurviveProvidersAndReachEnv(t *testing.T) {
 	m.openPanel()
 	m.panel.persist()
 	m.closePanel()
-	if reload(t, m).engineSettings != want || m.eng != want {
-		t.Fatalf("providers persist wiped settings: %+v", reload(t, m).engineSettings)
+	if reload(t, m).EngineSettings != want || m.eng != want {
+		t.Fatalf("providers persist wiped settings: %+v", reload(t, m).EngineSettings)
 	}
 
 	t.Setenv("PARRIER_MODEL", "m")
@@ -164,7 +164,7 @@ func TestSettingsValuesPersistSurviveProvidersAndReachEnv(t *testing.T) {
 	if cfg.MaxTurns != 40 {
 		t.Fatalf("MaxTurns=%d", cfg.MaxTurns)
 	}
-	env := strings.Join((&Supervisor{cfg: cfg}).env(), "\n")
+	env := strings.Join(NewSupervisor(cfg).Env(), "\n")
 	for _, w := range []string{
 		"PARRIER_TARGET_ALLOW=a.com,b.com", "PARRIER_TARGET_BANS=evil.com",
 		"PARRIER_MAX_CONCURRENT_AGENTS=3", "PARRIER_SANDBOX_IMAGE=img:1",
@@ -230,7 +230,7 @@ func TestSettingsEnvOmittedWhenUnset(t *testing.T) {
 		t.Setenv(k, "x")
 		os.Unsetenv(k)
 	}
-	env := strings.Join((&Supervisor{cfg: RunConfig{}}).env(), "\n")
+	env := strings.Join(NewSupervisor(RunConfig{}).Env(), "\n")
 	for _, k := range keys {
 		if strings.Contains(env, k+"=") {
 			t.Fatalf("%s sent without a value", k)

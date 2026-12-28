@@ -127,7 +127,7 @@ func TestProxyPanelHomeEntry(t *testing.T) {
 		t.Fatalf("pool path=%q want %q", cfg.ProxyPoolPath, path)
 	}
 	found := false
-	for _, entry := range NewSupervisor(cfg).env() {
+	for _, entry := range NewSupervisor(cfg).Env() {
 		if entry == "PARRIER_PROXY_POOL="+path {
 			found = true
 		}

@@ -154,7 +154,7 @@ func TestReviewEvidenceIncludesCoverageClassFields(t *testing.T) {
 // re-flag).
 func TestReviewerInstructionIncludesGapFinderAndCoverageClasses(t *testing.T) {
 	coverage := []byte(`[{"surface":"GET /api/users/{id}","risk_area":"authz","outcome":"reported","vuln_class":"authz/IDOR","identity":"user-a","depth":"probe"}]`)
-	instr := reviewerInstruction("https://example.com", []byte(`[]`), coverage, "")
+	instr := reviewerInstruction("https://example.com", "", []byte(`[]`), coverage, "")
 	for _, want := range []string{
 		"injection", "authz/IDOR", "SSRF", "XSS", "upload", "deserialization",
 		"JWT/session", "GraphQL", "race", "business logic", "info leak",

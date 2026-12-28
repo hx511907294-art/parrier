@@ -46,6 +46,8 @@ RUN
    parrier chat
    parrier -t https://example.lab --scan-mode quick
    parrier apk .\app.apk
+   parrier web                 (dashboard at http://localhost:8787)
+   parrier web stop
 
 With no arguments, Parrier opens chat. CLI arguments are passed through.
 

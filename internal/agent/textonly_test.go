@@ -292,3 +292,50 @@ func TestMalformedToolArgumentsRecover(t *testing.T) {
 		t.Fatalf("recovery write failed: %q %v", data, err)
 	}
 }
+
+// Only the lead has finish_scan. An agent that replies with text must be told to
+// end with the tool it really has.
+func TestTextOnlyReminderNamesTheAgentsOwnFinishTool(t *testing.T) {
+	text := scriptReply{content: "thinking"}
+	script := &routingProvider{queues: map[string][]scriptReply{
+		"lead": {
+			{tools: []scriptTool{{id: "spawn", name: "spawn_agents", args: `{"agents":[{"role":"recon","task":"map it"}]}`}}},
+			waitWorkersReply(),
+			coverageReply(), findingReply(), impactReply(),
+			{tools: []scriptTool{{id: "review", name: "review_scan", args: `{}`}}},
+			text, text, text, finishReply(), finalReply(),
+		},
+		"worker":   {text, text, text, {tools: []scriptTool{{id: "wfin", name: "agent_finish", args: `{"summary":"done","success":true}`}}}},
+		"reviewer": {text, text, text, {tools: []scriptTool{{id: "submit", name: "submit_review", args: `{"verdict":"pass","summary":"ok","issues":[],"confidence":"high"}`}}}},
+	}}
+	server := script.server(t)
+	defer server.Close()
+	var out strings.Builder
+	opts := graphOptions(t, &out, server.URL, 0)
+	opts.Settings.MaxTurns = 20
+	res, err := RunHeadless(context.Background(), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Reason != "finished_by_tool" {
+		t.Fatalf("result=%+v\n%s", res, out.String())
+	}
+	finish := map[string]string{"lead": "finish_scan", "worker": "agent_finish", "reviewer": "submit_review"}
+	for role, own := range finish {
+		var notes string
+		for _, req := range script.roleRequests(role) {
+			messages, _ := req.body["messages"].([]any)
+			for _, m := range messages {
+				msg, _ := m.(map[string]any)
+				if content, _ := msg["content"].(string); strings.HasPrefix(content, engineNote) {
+					notes += content + "\n"
+				}
+			}
+		}
+		for _, tool := range finish {
+			if got := strings.Contains(notes, tool); got != (tool == own) {
+				t.Errorf("reminders to the %s mention %s = %v:\n%s", role, tool, got, notes)
+			}
+		}
+	}
+}
