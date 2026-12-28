@@ -123,7 +123,8 @@ containers, and a paused run or one waiting for approval writes no events.
 `Supervisor` only starts fresh runs today, so passing `--resume` is new code.
 
 - For each run it starts, the dashboard saves the launch choices: full-auto,
-  privacy masking, posture, instruction, provider profile id, role models.
+  privacy masking, posture, instruction, provider profile id, the
+  run's own model when it has one, role models.
   No API keys. They are stored in the `parrier-home` volume, not in the run
   directory, so nothing a run writes can change them.
 - Resume shows them filled in and applies them.
@@ -171,7 +172,8 @@ finding counts, pending decisions). Unknown event types are ignored.
    and one page for each finding.
 3. **Notifications:** what happened, with unread state.
 4. **Settings:** models, roles, proxies, engine, notifications, remote access,
-   password.
+   password. Every model field is one searchable picker. It asks the provider for
+   its models, also before a new provider is saved, and accepts an id that is not listed.
 5. **Setup and login.**
 
 ### The 3D view
@@ -242,9 +244,8 @@ A dense, calm operator console for a security researcher.
   `HttpOnly`, `SameSite=Strict` session cookie, `Secure` over HTTPS. Sessions
   live in memory. Failed attempts are limited per client address and in total.
 - **Cloudflare Tunnel:** started from the settings page, and only once a password
-  exists. A quick tunnel needs no account and can ask for an emailed PIN first
-  (`--allowed-mail`). A named tunnel takes a token and its public hostname. The
-  dashboard runs `cloudflared` and stops it with itself.
+  exists. A quick tunnel needs no account. A named tunnel takes a token and its
+  public hostname. The dashboard runs `cloudflared` and stops it with itself.
 - **SSH:** `ssh -L 8787:127.0.0.1:8787 user@host`.
 - **Tailscale:** `tailscale serve 8787` on the host. The tailnet name goes in
   the allowed hosts.
@@ -252,7 +253,7 @@ A dense, calm operator console for a security researcher.
   rebinding). Cross-origin state changes are refused.
 - Stored secrets are write-only: the API returns a masked form. Changing a
   provider's address needs its key again, so a stolen session cannot send a
-  saved key elsewhere.
+  saved key elsewhere. Listing models follows the same rule.
 - Published loopback ports can be reachable from sandboxes through
   `host.docker.internal`. The login protects the API from them. No dashboard
   secret is in a child's environment.

@@ -11,6 +11,12 @@ mutations.md
 
 # Local operator config and secrets
 providers.json
+# `parrier web` run from the repository root keeps its state in web/
+/web/password.json
+/web/notify.json
+/web/notifications.json
+/web/launches/
+/web/remote.json
 proxies.json
 .env
 *.key

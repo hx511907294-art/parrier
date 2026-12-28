@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -669,5 +670,84 @@ func TestResumeDropsOldQuestions(t *testing.T) {
 	}
 	if len(w.pending) != 1 || w.pending[0].ID != "new" {
 		t.Errorf("pending = %+v", w.pending)
+	}
+}
+
+// The picker lists models before the provider is saved, and never sends a saved
+// key to an address other than its own.
+func TestModelsAreListedBeforeSaving(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	var asked []string
+	b.s.models = func(_ context.Context, base, key string, protocol llm.Protocol) ([]string, error) {
+		asked = append(asked, base+" "+key+" "+string(protocol))
+		if base == "https://down.invalid" {
+			return nil, errors.New("refused key " + key)
+		}
+		return []string{"a", "b"}, nil
+	}
+	const path = "/api/settings/models"
+	var got struct {
+		Models []string `json:"models"`
+		Source string   `json:"source"`
+	}
+	b.ok("POST", path, map[string]string{"protocol": "anthropic", "base_url": "https://new.invalid", "key": "typed-key"}, &got)
+	if strings.Join(got.Models, ",") != "a,b" || got.Source != "fetched" {
+		t.Errorf("models = %+v", got)
+	}
+	b.ok("POST", path, map[string]string{"id": "test", "protocol": "openai", "base_url": "https://llm.invalid/v1"}, nil)
+	want := "https://new.invalid typed-key anthropic|https://llm.invalid/v1 " + testKey + " openai"
+	if strings.Join(asked, "|") != want {
+		t.Errorf("asked %q, want %q", asked, want)
+	}
+
+	asked = nil
+	for name, in := range map[string]map[string]string{
+		"saved key to a new address": {"id": "test", "protocol": "openai", "base_url": "https://evil.invalid/v1"},
+		"no key":                     {"protocol": "openai", "base_url": "https://llm.invalid/v1"},
+		"unknown provider":           {"id": "nope", "protocol": "openai", "base_url": "https://llm.invalid/v1"},
+		"file address":               {"protocol": "openai", "base_url": "file:///etc/passwd", "key": "k"},
+	} {
+		if w := b.do("POST", path, in); w.Code != 400 {
+			t.Errorf("%s = %d", name, w.Code)
+		}
+	}
+	if len(asked) != 0 {
+		t.Errorf("a refused request still reached %q", asked)
+	}
+	if w := b.do("POST", path, map[string]string{"protocol": "openai", "base_url": "https://down.invalid", "key": "typed-key"}); w.Code != 502 || strings.Contains(w.Body.String(), "typed-key") {
+		t.Errorf("failed listing = %d %s", w.Code, w.Body)
+	}
+	if f, _ := b.s.store.Load(); len(f.Profiles) != 1 {
+		t.Errorf("listing saved a provider: %d", len(f.Profiles))
+	}
+}
+
+// The first id in a sorted list is nobody's choice.
+func TestRefreshingModelsDoesNotChooseOne(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	edit := map[string]any{"label": "Test", "protocol": "openai", "base_url": "https://llm.invalid/v1", "default_model": ""}
+	b.ok("PUT", "/api/settings/providers/test", edit, nil)
+	b.ok("POST", "/api/settings/providers/test/models", nil, nil)
+	f, _ := b.s.store.Load()
+	if p := f.Profiles[0]; p.DefaultModel != "" || len(p.Models) != 2 {
+		t.Errorf("model = %q, list = %v", p.DefaultModel, p.Models)
+	}
+}
+
+func TestRunCanUseItsOwnModel(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	for model, want := range map[string]string{"": "m", " m2 ": "m2"} {
+		l := b.launchBody()
+		l.Model = model
+		cfg, err := b.s.runs.config("x", l, false)
+		if err != nil || cfg.Model != want {
+			t.Errorf("model %q runs %q, want %q (%v)", model, cfg.Model, want, err)
+		}
+	}
+	if f, _ := b.s.store.Load(); f.Profiles[0].DefaultModel != "m" {
+		t.Errorf("one run changed the provider's model to %q", f.Profiles[0].DefaultModel)
 	}
 }

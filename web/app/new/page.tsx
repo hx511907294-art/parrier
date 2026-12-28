@@ -4,6 +4,7 @@ import { Banner, Button, LayerCard, LinkButton } from "@cloudflare/kumo";
 import { RocketLaunch, Warning } from "@phosphor-icons/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
+import { fetchModels, ModelPicker } from "@/components/model-picker";
 import { useLive } from "@/components/shell";
 import { Choices, ErrorText, Input, Page, Section, Select, Skeleton, Textarea, Toggle, useAction } from "@/components/ui";
 import { api, errorText, runPage, runPath, type Launch, type Settings } from "@/lib/api";
@@ -86,7 +87,8 @@ function NewRun({ resume }: { resume: string }) {
     router.push(runPage(name));
   };
   const target = resume ? form.app || form.target : source === "app" ? form.app : form.target;
-  const model = provider ? [provider.label, provider.default_model].filter(Boolean).join(", ") : settings.env_model;
+  const own = form.model || provider?.default_model || "";
+  const model = provider ? [provider.label, own].filter(Boolean).join(", ") : settings.env_model;
   const summary: [string, string][] = [
     ["Target", target || "Not set"],
     ["Depth", form.scan_mode],
@@ -204,17 +206,30 @@ function NewRun({ resume }: { resume: string }) {
           <Section title="Model and limits">
             <div className="grid gap-5 sm:grid-cols-2">
               <Select
-                label="Model"
-                className="sm:col-span-2"
+                label="Provider"
                 placeholder="Choose a provider"
                 value={form.provider}
-                onChange={(id) => set({ provider: id })}
+                onChange={(id) => set({ provider: id, model: undefined })}
                 hint={Object.keys(form.roles ?? {}).length ? "Some roles use their own model, from settings." : undefined}
                 options={[
                   ...(settings.env_model ? [{ value: "", label: `${settings.env_model} (environment)` }] : []),
-                  ...settings.providers.map((p) => ({ value: p.id, label: [p.label, p.default_model].filter(Boolean).join(", ") })),
+                  ...settings.providers.map((p) => ({ value: p.id, label: p.label })),
                 ]}
               />
+              {provider ? (
+                <ModelPicker
+                  key={provider.id}
+                  label="Model"
+                  required
+                  models={provider.models}
+                  load={() => fetchModels(provider.id)}
+                  value={own}
+                  onChange={(m) => set({ model: m })}
+                  hint={provider.prices && own !== provider.default_model ? `Costs use the prices saved for ${provider.default_model || "this provider"}.` : undefined}
+                />
+              ) : (
+                <span className="max-sm:hidden" />
+              )}
               <Input
                 label="Budget in dollars"
                 type="number"

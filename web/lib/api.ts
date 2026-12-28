@@ -18,13 +18,14 @@ export type Role = { provider_id: string; model: string };
 export type Launch = {
   target: string; app?: string; instruction?: string; scan_mode: string; budget: number; max_turns?: number;
   auto: boolean; stop_when_done: boolean; coverage: string; privacy: boolean; posture: string;
-  provider: string; roles?: Record<string, Role>;
+  provider: string; model?: string; roles?: Record<string, Role>;
 };
 export type Prices = { input_mtok?: number; cached_input_mtok?: number; output_mtok?: number };
 export type Provider = {
   id: string; label: string; protocol: string; base_url: string; key: string; models: string[];
   model_source: string; default_model: string; prices: Prices | null;
 };
+export type ModelList = { models: string[]; source: string };
 export type Proxy = {
   id: string; url: string; healthy: boolean; tested: boolean; last_error?: string; latency_ms?: number;
   exit_ip?: string; geo?: string;

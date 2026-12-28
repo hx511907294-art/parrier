@@ -131,6 +131,7 @@ func (s *Server) routes() http.Handler {
 	private.HandleFunc("PUT /api/settings/providers/{id}", s.putProvider)
 	private.HandleFunc("DELETE /api/settings/providers/{id}", s.deleteProvider)
 	private.HandleFunc("POST /api/settings/providers/{id}/models", s.postModels)
+	private.HandleFunc("POST /api/settings/models", s.postListModels)
 	private.HandleFunc("POST /api/settings/proxies", s.postProxies)
 	private.HandleFunc("DELETE /api/settings/proxies/{id}", s.deleteProxy)
 	private.HandleFunc("PUT /api/settings/proxies/mode", s.putProxyMode)
@@ -685,15 +686,12 @@ type providerInput struct {
 
 func (in *providerInput) validate() error {
 	in.Label, in.Key = strings.TrimSpace(in.Label), strings.TrimSpace(in.Key)
-	in.BaseURL, in.DefaultModel = strings.TrimSpace(in.BaseURL), strings.TrimSpace(in.DefaultModel)
-	u, err := url.Parse(in.BaseURL)
-	switch {
-	case in.Label == "" || len(in.Label) > 80:
+	in.DefaultModel = strings.TrimSpace(in.DefaultModel)
+	if in.Label == "" || len(in.Label) > 80 {
 		return errors.New("give the provider a name of up to 80 characters")
-	case in.Protocol != string(llm.ProtocolOpenAI) && in.Protocol != string(llm.ProtocolAnthropic):
-		return errors.New("protocol must be openai or anthropic")
-	case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil:
-		return errors.New("the base URL must start with https:// or http://")
+	}
+	if err := in.validateAddress(); err != nil {
+		return err
 	}
 	if p := in.Prices; p != nil {
 		if p.InputMtok < 0 || p.CachedInputMtok < 0 || p.OutputMtok < 0 {
@@ -705,6 +703,20 @@ func (in *providerInput) validate() error {
 	}
 	return nil
 }
+
+func (in *providerInput) validateAddress() error {
+	in.BaseURL = strings.TrimSpace(in.BaseURL)
+	u, err := url.Parse(in.BaseURL)
+	switch {
+	case in.Protocol != string(llm.ProtocolOpenAI) && in.Protocol != string(llm.ProtocolAnthropic):
+		return errors.New("protocol must be openai or anthropic")
+	case err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil:
+		return errors.New("the base URL must start with https:// or http://")
+	}
+	return nil
+}
+
+var errMovedKey = errors.New("changing the address needs the API key again, so a saved key is never sent to a new place")
 
 func (s *Server) postProvider(w http.ResponseWriter, r *http.Request) {
 	var in providerInput
@@ -757,7 +769,7 @@ func (s *Server) putProvider(w http.ResponseWriter, r *http.Request) {
 			}
 			p := &f.Profiles[i]
 			if in.Key == "" && in.BaseURL != p.BaseURL {
-				return errors.New("changing the address needs the API key again, so a saved key is never sent to a new place")
+				return errMovedKey
 			}
 			if in.Key != "" {
 				p.APIKey = in.Key
@@ -788,8 +800,61 @@ func (s *Server) deleteProvider(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
-// postModels asks the provider for its model list, falling back to the
-// preset's own list when it has none.
+// listModels asks a provider for its models, falling back to the preset's own
+// list when it has none.
+func (s *Server) listModels(ctx context.Context, baseURL, key, protocol string) (models []string, source string, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	models, err = s.models(ctx, baseURL, key, llm.Protocol(protocol))
+	if err == nil {
+		return models, "fetched", nil
+	}
+	for _, t := range launch.Templates {
+		if t.BaseURL == baseURL && len(t.Curated) > 0 {
+			return t.Curated, "curated", nil
+		}
+	}
+	return nil, "", errors.New("the provider did not return its models: " + strings.ReplaceAll(err.Error(), key, "***"))
+}
+
+// postListModels lists the models of a provider that is still being typed in.
+// Without a key it uses the saved one, and only at the address it was saved for.
+func (s *Server) postListModels(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		providerInput
+		ID string `json:"id"`
+	}
+	if !decode(w, r, &in) {
+		return
+	}
+	in.Key = strings.TrimSpace(in.Key)
+	err := in.validateAddress()
+	if err == nil && in.Key == "" {
+		var f launch.StoreFile
+		if f, err = s.store.Load(); err == nil {
+			p, ok := launch.ProfileByID(f.Profiles, in.ID)
+			switch {
+			case !ok || p.APIKey == "":
+				err = errors.New("the API key is required")
+			case p.BaseURL != in.BaseURL:
+				err = errMovedKey
+			}
+			in.Key = p.APIKey
+		}
+	}
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	models, source, err := s.listModels(r.Context(), in.BaseURL, in.Key, in.Protocol)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	reply(w, map[string]any{"models": models, "source": source})
+}
+
+// postModels refreshes the saved model list of a provider.
 func (s *Server) postModels(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	f, err := s.store.Load()
@@ -802,29 +867,15 @@ func (s *Server) postModels(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusNotFound, errors.New("unknown provider"))
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
-	defer cancel()
-	models, fetchErr := s.models(ctx, p.BaseURL, p.APIKey, llm.Protocol(p.Protocol))
-	source := "fetched"
-	if fetchErr != nil {
-		source = "curated"
-		for _, t := range launch.Templates {
-			if t.BaseURL == p.BaseURL {
-				models = t.Curated
-			}
-		}
-		if len(models) == 0 {
-			fail(w, http.StatusBadGateway, errors.New("the provider did not return its models: "+strings.ReplaceAll(fetchErr.Error(), p.APIKey, "***")))
-			return
-		}
+	models, source, err := s.listModels(r.Context(), p.BaseURL, p.APIKey, p.Protocol)
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
 	}
 	err = s.updateStore(func(f *launch.StoreFile) error {
 		for i := range f.Profiles {
 			if q := &f.Profiles[i]; q.ID == id {
 				q.Models, q.ModelSource = models, source
-				if q.DefaultModel == "" && len(models) > 0 {
-					q.DefaultModel = models[0]
-				}
 			}
 		}
 		return nil

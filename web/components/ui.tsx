@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Autocomplete, Badge, Banner, Button, Checkbox, Input as KInput, InputArea, LayerCard, LayerDialog, Radio, Select as KSelect, Switch,
+  Badge, Banner, Button, Checkbox, Input as KInput, InputArea, LayerCard, LayerDialog, Radio, Select as KSelect, Switch,
 } from "@cloudflare/kumo";
 import { Check as Tick, Copy, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useState, type ComponentProps, type InputHTMLAttributes, type ReactNode } from "react";
@@ -120,25 +120,6 @@ export function Select({ label, hint, className, options, value, onChange, place
         onValueChange={(v) => onChange((v as string | null) ?? "")}
       />
     </div>
-  );
-}
-
-/** Free text with the provider's model list as suggestions. */
-export function ModelInput({ label, hint, models, value, onChange, required }: FieldProps & { models: string[]; value: string; onChange: (v: string) => void; required?: boolean }) {
-  if (!models.length) return <Input label={label} hint={hint} mono autoComplete="off" required={required} value={value} onChange={(e) => onChange(e.target.value)} />;
-  return (
-    <Autocomplete items={models} label={label} description={hint} value={value} onValueChange={(v) => onChange(String(v))} required={required}>
-      <Autocomplete.InputGroup className="w-full" />
-      <Autocomplete.Content>
-        <Autocomplete.List>
-          {(m: string) => (
-            <Autocomplete.Item key={m} value={m}>
-              <span className="font-mono text-[13px]">{m}</span>
-            </Autocomplete.Item>
-          )}
-        </Autocomplete.List>
-      </Autocomplete.Content>
-    </Autocomplete>
   );
 }
 

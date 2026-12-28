@@ -1,13 +1,12 @@
 "use client";
 
 import { Badge, Button, LayerDialog } from "@cloudflare/kumo";
-import { ArrowsClockwise, PencilSimple, Plus } from "@phosphor-icons/react";
+import { PencilSimple, Plus } from "@phosphor-icons/react";
 import { useId, useState } from "react";
 import type { TabProps } from "@/app/settings/page";
-import { api, type Prices, type Provider, type Role } from "@/lib/api";
-import { ConfirmButton, ErrorText, Input, ModelInput, SaveBar, Section, Select, useAction } from "../ui";
-
-const path = (id: string) => "/settings/providers/" + encodeURIComponent(id);
+import { api, type ModelList, type Prices, type Provider, type Role } from "@/lib/api";
+import { fetchModels, ModelPicker, providerPath as path } from "../model-picker";
+import { ConfirmButton, ErrorText, Input, SaveBar, Section, Select, useAction } from "../ui";
 
 export function Models({ settings, reload }: TabProps) {
   // The dialog keeps its last content while it closes.
@@ -38,7 +37,7 @@ export function Models({ settings, reload }: TabProps) {
           </ul>
         )}
       </Section>
-      {settings.providers.length > 0 && <Roles key={JSON.stringify([settings.selected, settings.role_models, settings.providers])} settings={settings} reload={reload} />}
+      {settings.providers.length > 0 && <Roles key={JSON.stringify([settings.selected, settings.role_models])} settings={settings} reload={reload} />}
       <LayerDialog.Root open={open} onOpenChange={setOpen}>
         <ProviderForm
           key={editing.round}
@@ -64,12 +63,8 @@ function ProviderRow({ provider: p, main, reload, onEdit }: { provider: Provider
             {p.label}
             {main && <Badge variant="secondary">Main</Badge>}
           </h3>
-          <p className="truncate font-mono text-[13px] text-kumo-subtle">{p.default_model || "No model chosen"}</p>
         </div>
         <div className="flex gap-2">
-          <Button size="sm" icon={ArrowsClockwise} loading={action.busy} onClick={() => action.run(() => api("POST", path(p.id) + "/models", {}).then(reload))}>
-            Refresh models
-          </Button>
           <Button size="sm" icon={PencilSimple} onClick={onEdit}>
             Edit
           </Button>
@@ -78,6 +73,17 @@ function ProviderRow({ provider: p, main, reload, onEdit }: { provider: Provider
           </ConfirmButton>
         </div>
       </div>
+      <ModelPicker
+        label="Model"
+        className="max-w-md"
+        models={p.models}
+        load={() => fetchModels(p.id)}
+        value={p.default_model}
+        disabled={action.busy}
+        onChange={(default_model) =>
+          action.run(() => api("PUT", path(p.id), { label: p.label, protocol: p.protocol, base_url: p.base_url, key: "", default_model, prices: p.prices }).then(reload))
+        }
+      />
       <p className="text-[13px] text-kumo-subtle [overflow-wrap:anywhere]">
         {p.base_url}. Key {p.key || "missing"}. {p.prices ? "Prices set." : "No prices, so budgets are off."}
         {p.model_source === "curated" && " The provider did not list its models, so a built-in list is shown."}
@@ -102,6 +108,8 @@ function ProviderForm({ provider, templates, onDone }: { provider?: Provider; te
   const set = (change: Partial<typeof form>) => setForm({ ...form, ...change });
   const moved = provider && form.base_url !== provider.base_url;
   const template = templates.find((t) => t.base_url === form.base_url || t.anthropic_url === form.base_url);
+
+  const reachable = /^https?:\/\/./.test(form.base_url) && (!!form.key.trim() || (!!provider && !moved));
 
   const id = useId();
   const submit = async () => {
@@ -134,7 +142,7 @@ function ProviderForm({ provider, templates, onDone }: { provider?: Provider; te
               value={template?.name ?? ""}
               onChange={(name) => {
                 const t = templates.find((x) => x.name === name);
-                set(t ? { label: t.name, protocol: t.protocol, base_url: t.base_url } : { label: "", base_url: "" });
+                set({ default_model: "", ...(t ? { label: t.name, protocol: t.protocol, base_url: t.base_url } : { label: "", base_url: "" }) });
               }}
               options={[{ value: "", label: "Other" }, ...templates.map((t) => ({ value: t.name, label: t.name }))]}
             />
@@ -165,12 +173,16 @@ function ProviderForm({ provider, templates, onDone }: { provider?: Provider; te
             hint={!provider ? undefined : moved ? "A new address needs the key again." : `Saved as ${provider.key}. Leave empty to keep it.`}
           />
           <div className="sm:col-span-2">
-            <ModelInput
+            <ModelPicker
+              key={[form.protocol, form.base_url, form.key].join(" ")}
               label="Model"
-              models={provider?.models ?? []}
+              required
+              models={provider && !moved ? provider.models : []}
+              load={() => api<ModelList>("POST", "/settings/models", { id: provider?.id ?? "", protocol: form.protocol, base_url: form.base_url, key: form.key })}
               value={form.default_model}
               onChange={(default_model) => set({ default_model })}
-              hint={provider ? undefined : "Leave empty to pick from the provider's list after saving."}
+              disabled={!reachable}
+              hint={reachable ? undefined : "Enter the address and key first, to load the provider's models."}
             />
           </div>
           <fieldset className="grid gap-2 sm:col-span-2">
@@ -249,7 +261,15 @@ function Roles({ settings, reload }: TabProps) {
                     options={[{ value: "", label: "Same as lead" }, ...providers]}
                   />
                   {own ? (
-                    <ModelInput label={`Model for ${r.id}`} required models={provider?.models ?? []} value={own.model} onChange={(model) => change(r.id, { ...own, model })} />
+                    <ModelPicker
+                      key={own.provider_id}
+                      label={`Model for ${r.id}`}
+                      required
+                      models={provider?.models ?? []}
+                      load={() => fetchModels(own.provider_id)}
+                      value={own.model}
+                      onChange={(model) => change(r.id, { ...own, model })}
+                    />
                   ) : (
                     <span className="max-md:hidden" />
                   )}

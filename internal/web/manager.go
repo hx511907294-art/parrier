@@ -30,7 +30,8 @@ type Launch struct {
 	Coverage     string                           `json:"coverage"`
 	Privacy      bool                             `json:"privacy"`
 	Posture      string                           `json:"posture"`
-	Provider     string                           `json:"provider"` // "" = the PARRIER_* environment
+	Provider     string                           `json:"provider"`        // "" = the PARRIER_* environment
+	Model        string                           `json:"model,omitempty"` // instead of the provider's own
 	Roles        map[string]launch.RoleAssignment `json:"roles,omitempty"`
 }
 
@@ -204,6 +205,9 @@ func (m *manager) config(name string, l Launch, resume bool) (launch.RunConfig, 
 		p, ok := launch.ProfileByID(f.Profiles, l.Provider)
 		if !ok {
 			return cfg, fmt.Errorf("provider %q no longer exists, choose another", l.Provider)
+		}
+		if model := strings.TrimSpace(l.Model); model != "" {
+			p.DefaultModel = model
 		}
 		selected = &p
 	}
