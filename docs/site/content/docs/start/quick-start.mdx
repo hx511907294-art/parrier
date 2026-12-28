@@ -3,36 +3,34 @@ title: Quick start
 description: Install Parrier with one command, connect a model from the console, and run your first authorized scan.
 ---
 
-import { Steps, Tabs, TabItem, Aside, FileTree } from '@astrojs/starlight/components';
-
 Parrier runs entirely in Docker. Your machine needs Docker with Compose v2 and nothing
 else: the engine, its tools and every command the agents run live in containers.
 
-<Aside type="caution">
+<Callout type="warn">
 Only scan targets you own or are authorized in writing to test. Parrier sends real
 attack traffic.
-</Aside>
+</Callout>
 
 <Steps>
 
 1. **Install.**
 
-   <Tabs syncKey="os">
-   <TabItem label="Linux">
+   <Tabs items={['Linux', 'macOS', 'Windows']} groupId="os" persist>
+   <Tab value="Linux">
    ```bash
    curl -fsSL https://parrier.udp.re/install | sh
    ```
-   </TabItem>
-   <TabItem label="macOS">
+   </Tab>
+   <Tab value="macOS">
    ```bash
    curl -fsSL https://parrier.udp.re/install | sh
    ```
-   </TabItem>
-   <TabItem label="Windows">
+   </Tab>
+   <Tab value="Windows">
    ```powershell
    irm https://parrier.udp.re/install | iex
    ```
-   </TabItem>
+   </Tab>
    </Tabs>
 
    The installer compiles nothing and installs no source. It checks Docker, writes a

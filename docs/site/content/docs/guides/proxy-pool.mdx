@@ -3,8 +3,6 @@ title: Proxy pool
 description: Rotate your own outbound proxies when a target starts blocking the agents.
 ---
 
-import { Steps, Aside } from '@astrojs/starlight/components';
-
 When a site answers `403` or `429`, or stops answering, the agent asks the pool for
 another proxy and retries. It only ever sees an opaque ID, never the proxy's URL or
 credentials.
@@ -51,7 +49,7 @@ results back into it:
 export PARRIER_PROXY_POOL=/runs/proxies.json
 ```
 
-<Aside>
+<Callout>
 Proxy credentials never reach the model. Errors are redacted before an agent sees
 them.
-</Aside>
+</Callout>

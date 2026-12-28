@@ -7,9 +7,11 @@ import { dirname, resolve } from 'node:path';
 
 const here = import.meta.dirname;
 const repoDocs = resolve(here, '../../');
-const contentRoot = resolve(here, '../src/content/docs');
+const contentRoot = resolve(here, '../content/docs');
+const repoUrl = 'https://github.com/ichioda/parrier/blob/main/docs/';
 
-// from: source under docs/. to: page under src/content/docs/.
+// from: source under docs/. to: page under content/docs/. nav: the sidebar label,
+// when the source's title is too long for it.
 const pages = [
 	{
 		from: 'CONTAINER.md',
@@ -24,11 +26,13 @@ const pages = [
 	{
 		from: 'PRIVACY.md',
 		to: 'guides/privacy-gateway.md',
+		nav: 'Privacy gateway',
 		description: 'The per-run LLM privacy gateway: how target data is tokenized before it reaches a model provider.',
 	},
 	{
 		from: 'EVENTS.md',
 		to: 'reference/events.md',
+		nav: 'Events',
 		description: 'The engine-to-orchestrator event and control contract, schema version 2.',
 	},
 	{
@@ -38,6 +42,14 @@ const pages = [
 	},
 ];
 
+// A link to another synced source becomes a link to its page; a link to any
+// other file under docs/ goes to GitHub, as the site has no page for it.
+const pageUrl = Object.fromEntries(pages.map((p) => [p.from, '/' + p.to.replace(/\.md$/, '/')]));
+const relink = (body) =>
+	body.replace(/\]\((?!https?:|#|\/)(?:docs\/)?([^)#\s]+)(#[^)\s]*)?\)/g, (match, file, hash = '') =>
+		pageUrl[file] ? `](${pageUrl[file]}${hash})` : `](${new URL(file, repoUrl)}${hash})`,
+	);
+
 for (const page of pages) {
 	const source = await readFile(resolve(repoDocs, page.from), 'utf8');
 	const lines = source.split('\n');
@@ -46,12 +58,14 @@ for (const page of pages) {
 		throw new Error(`${page.from}: no top-level heading to use as the page title`);
 	}
 	const title = lines[heading].slice(2).trim();
-	// Starlight renders the title from frontmatter, so drop the source's H1 to avoid
+	// The site renders the title from frontmatter, so drop the source's H1 to avoid
 	// showing it twice.
 	const body = [...lines.slice(0, heading), ...lines.slice(heading + 1)].join('\n').replace(/^\s+/, '');
 	const frontmatter = [
 		'---',
 		`title: ${JSON.stringify(title)}`,
+		...(page.nav ? [`nav: ${JSON.stringify(page.nav)}`] : []),
+		`source: ${JSON.stringify('docs/' + page.from)}`,
 		`description: ${JSON.stringify(page.description)}`,
 		'---',
 		'',
@@ -60,17 +74,16 @@ for (const page of pages) {
 	].join('\n');
 	const target = resolve(contentRoot, page.to);
 	await mkdir(dirname(target), { recursive: true });
-	await writeFile(target, frontmatter + body);
+	await writeFile(target, frontmatter + relink(body));
 	console.log(`synced docs/${page.from} -> ${page.to}`);
 }
 
-// Brand images live once in the repo's assets/ folder (the README uses them too);
-// copy them in so Astro can optimize them.
-const brandRoot = resolve(here, '../src/assets/brand');
+// Brand images live once in the repo's assets/ folder (the README uses them too).
+const brandRoot = resolve(here, '../public/brand');
 await mkdir(brandRoot, { recursive: true });
-for (const name of ['banner.png', 'logo.png', 'home.png']) {
+for (const name of ['logo.png', 'home.png']) {
 	await copyFile(resolve(here, '../../../assets', name), resolve(brandRoot, name));
-	console.log(`copied assets/${name} -> src/assets/brand/${name}`);
+	console.log(`copied assets/${name} -> public/brand/${name}`);
 }
 
 // The installers are published as /install.sh and /install.ps1. /install is no
@@ -79,9 +92,9 @@ for (const name of ['banner.png', 'logo.png', 'home.png']) {
 // `curl -fsSL <site>/install | sh` and `irm <site>/install | iex`. A static
 // /install would win over the rewrite, so never publish one. The repo's
 // install/ folder stays the source.
-for (const [from, to] of [['install.sh', 'install.sh'], ['install.ps1', 'install.ps1']]) {
-	await copyFile(resolve(here, '../../../install', from), resolve(here, '../public', to));
-	console.log(`copied install/${from} -> public/${to}`);
+for (const name of ['install.sh', 'install.ps1']) {
+	await copyFile(resolve(here, '../../../install', name), resolve(here, '../public', name));
+	console.log(`copied install/${name} -> public/${name}`);
 }
 // An older build published /install as a file; remove it so the rewrite runs.
-await rm(resolve(here, '../public/install'), { force: true });
+await rm(resolve(here, '../public/install'), { force: true, recursive: true });

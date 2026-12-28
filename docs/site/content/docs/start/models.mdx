@@ -3,8 +3,6 @@ title: Models and providers
 description: Connect a provider from the console, pick a model from its live catalog, set prices for the budget, and give each agent role its own model.
 ---
 
-import { Steps, Aside, Tabs, TabItem } from '@astrojs/starlight/components';
-
 You connect a model from inside the console. There is nothing to export and no file to
 edit: open `/model`, pick a provider, paste a key, and choose from the models that key
 can actually reach. Keys, models, prices and role assignments are saved and come back
@@ -127,8 +125,8 @@ Headless runs (`parrier -t ...` without the console) read the model from
 environment variables instead. The launcher passes every `PARRIER_*` variable you set
 into the container.
 
-<Tabs syncKey="os">
-<TabItem label="Linux / macOS">
+<Tabs items={['Linux / macOS', 'Windows']}>
+<Tab value="Linux / macOS">
 ```bash
 export PARRIER_MODEL="deepseek/deepseek-chat"
 export PARRIER_API_KEY="<your key>"
@@ -138,8 +136,8 @@ export PARRIER_PRICE_CACHED_INPUT_PER_MTOK=0.07
 export PARRIER_PRICE_OUTPUT_PER_MTOK=1.1
 parrier -t https://shop.lab.local --max-budget 5
 ```
-</TabItem>
-<TabItem label="Windows">
+</Tab>
+<Tab value="Windows">
 ```powershell
 $env:PARRIER_MODEL = "deepseek/deepseek-chat"
 $env:PARRIER_API_KEY = "<your key>"
@@ -149,7 +147,7 @@ $env:PARRIER_PRICE_CACHED_INPUT_PER_MTOK = "0.07"
 $env:PARRIER_PRICE_OUTPUT_PER_MTOK = "1.1"
 parrier -t https://shop.lab.local --max-budget 5
 ```
-</TabItem>
+</Tab>
 </Tabs>
 
 Headless runs always have a cap (5, 35 or 120 USD by scan mode), so they need all three
@@ -160,7 +158,7 @@ with no cap instead.
 `PARRIER_PRICE_*` rates cover everything the panel does. They are listed in
 [Configuration](/reference/configuration/#model).
 
-<Aside type="tip">
+<Callout type="idea">
 The console uses a provider saved in `/model` first. With none selected it falls back to
 `PARRIER_MODEL`, and the status line shows `env · <model>`.
-</Aside>
+</Callout>
