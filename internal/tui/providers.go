@@ -219,10 +219,23 @@ func (p *providersPanel) setProfile(pr providerProfile) {
 	p.profiles = append(p.profiles, pr)
 }
 
+// saveOwned writes the fields the console owns over a freshly loaded store, so
+// what only the web dashboard edits (MCP servers) survives. An unreadable store
+// is an error and is left untouched.
+func saveOwned(store providerStore, own providerStoreFile) error {
+	f, err := store.Load()
+	if err != nil {
+		return err
+	}
+	f.Selected, f.Profiles, f.RoleModels = own.Selected, own.Profiles, own.RoleModels
+	f.Posture, f.Privacy, f.EngineSettings = own.Posture, own.Privacy, own.EngineSettings
+	return store.Save(f)
+}
+
 // persist writes the current list. A failure is surfaced, never swallowed:
 // the operator has to know the key did not land on disk.
 func (p *providersPanel) persist() {
-	err := p.store.Save(providerStoreFile{Selected: p.selected, Profiles: p.profiles, RoleModels: p.roleModels, Posture: p.posture, Privacy: p.privacy, EngineSettings: p.eng})
+	err := saveOwned(p.store, providerStoreFile{Selected: p.selected, Profiles: p.profiles, RoleModels: p.roleModels, Posture: p.posture, Privacy: p.privacy, EngineSettings: p.eng})
 	if err != nil {
 		p.errText = err.Error()
 		return
