@@ -26,6 +26,7 @@
 - `env` values and `headers` values never appear in prompt, events, run record, report, or a GET response (masked with `launch.MaskKey`).
 - Tests hermetic: no network, no Docker, no host tools. `make check` passes.
 - `docs/EVENTS.md` change is additive within v2.
+- A connected, available MCP server must be called at least once (lead or any worker, counted outside approval) before `finish_scan` succeeds. No override except operator seize.
 
 ## Review Focus
 
@@ -177,6 +178,43 @@
 - [ ] **Step 4:** `go test ./internal/agent ./internal/events` → PASS.
 - [ ] **Step 5: Commit** `feat(agent): load selected MCP servers into the lead and workers`.
 
+### Task 5b: Agents must use the servers (spec: "Making sure the agents use them")
+
+**Files:**
+- Create: `internal/mcpbridge/usage.go`, `internal/mcpbridge/usage_test.go`, `internal/agent/mcp_enforce_test.go`
+- Modify: `internal/agent/mcp.go` (prompt text), `internal/agent/prompt.go:146` (`workerPrompt` gains `mcpSection string` param; update its one caller `worker_factory.go:304` and tests), `internal/agent/run.go` (count wrapper in the lead gate loop ~1089, nudge ~1112), `internal/agent/worker_factory.go:260` (count wrapper), `internal/agent/lifecycle.go` (`StateBlock` ~1802, finish gate beside the needs_follow_up gate ~1352), spawn_worker description (wherever `spawnTool` is described)
+
+**Interfaces:**
+- Consumes: `*mcpbridge.Manager` (Task 3), `mcpPromptSection` (Task 5).
+- Produces:
+  ```go
+  // mcpbridge
+  type Usage struct { Name, Description string; Calls int; Available bool } // Available = connected and not exited
+  func (m *Manager) Counted(t tool.InvokableTool) tool.InvokableTool // increments the owning server's count on every InvokableRun, before delegating; non-MCP tools returned unchanged
+  func (m *Manager) Usage() []Usage // config order; nil-safe on a nil *Manager
+  // agent
+  func mcpWorkerSection(u []mcpbridge.Usage, toolNames map[string][]string) string
+  func newMCPNudger(usage func() []mcpbridge.Usage, notify func(string)) *mcpNudger
+  func (n *mcpNudger) next(turn, maxTurns int) []string
+  // lifecycle gets: mcpUsage func() []mcpbridge.Usage (nil = no MCP)
+  ```
+  Wrap order in both gate loops: `Counted(NewApprovalTool(gt, …))` for MCP tools, so denied calls still count.
+
+- [ ] **Step 1: Write failing tests:**
+  - `TestCountedCountsDeniedCalls` (agent): MCP tool wrapped `Counted(NewApprovalTool(...))` under a manual policy whose decision is deny → `Usage()[0].Calls == 1`.
+  - `TestCountedIgnoresNonMCP` (mcpbridge): `Counted(execTool)` returns the same value.
+  - `TestUsageMarksExited` (mcpbridge): server closed mid-run → `Available == false`.
+  - `TestFinishRefusedWhileMCPUnused`: lifecycle with usage `[{inv, "Asset inventory.", 0, true}]`, all other finish conditions met → `finish_scan` error contains `inv`, `Asset inventory.` and `finish_scan only succeeds once every available MCP server has been called`; a second identical call is still refused.
+  - `TestFinishAllowedWhenMCPUsedOrUnavailable`: `{Calls:1}` → allowed; `{Calls:0, Available:false}` → allowed.
+  - `TestStateBlockMCPLines`: usages `{a,2,true}`, `{b,0,true}`, `{c,0,false}` → block contains `mcp a: 2 call(s)`, `mcp b: UNUSED`, `mcp c: exited`.
+  - `TestMCPNudgeTurn3`: `b` unused → `next(2,…)` empty, `next(3,…)` one message naming `b`, `next(4,…)` empty (fires once); all used → never fires.
+  - `TestLeadPromptMandatory`: `mcpPromptSection` output contains `## Connected MCP servers (mandatory)` and `finish_scan is refused until every available server has been called`.
+  - `TestWorkerPromptListsMCP`: `workerPrompt(..., mcpWorkerSection(...))` contains each description and tool name and `Use these where they apply to your task.`; empty section when no servers.
+- [ ] **Step 2:** `go test ./internal/agent ./internal/mcpbridge -run 'MCP|Counted|Usage|StateBlockMCP|Finish.*MCP'` → FAIL.
+- [ ] **Step 3: Implement.** Copy for the prompts and the refusal is fixed by the spec section; refusal format mirrors the needs_follow_up refusal (`  [ ] <name> — <description>` per server, then `Call at least one tool of each server above (its result can be "nothing relevant") before finish_scan. finish_scan only succeeds once every available MCP server has been called.`) and emits an `engine` agent message like that gate. Gate placed after the section-validation check, before the needs_follow_up gate.
+- [ ] **Step 4:** `go test ./internal/agent ./internal/mcpbridge` → PASS; extend `TestMCPE2E` (Task 5) with a scripted lead that tries `finish_scan` before calling the tool → refused, calls it, finish succeeds.
+- [ ] **Step 5: Commit** `feat(agent): agents cannot finish without using connected MCP servers`.
+
 ### Task 6: CLI flag, probe subcommand, web API and launch selection
 
 **Files:**
@@ -224,7 +262,7 @@
 - Modify: `docs/RUNTIME.md`, `docs/CONTAINER.md`, `docs/STATE.md`, `README.md` (one line + link), `internal/tui/render.go` (toolphrase rule `mcp_<server>__<tool>` → `"<server>: <tool>"`, with a table case in its existing test), the docs site generator's page list if it enumerates `docs/*.md`
 
 - [ ] **Step 1: Write the toolphrase test case** in the existing toolphrase test table → run `go test ./internal/tui -run ToolPhrase` → FAIL; implement; PASS.
-- [ ] **Step 2: Write `docs/MCP.md`:** adding a server in the dashboard, field reference (Global Constraints values), per-run checklist and `--mcp`, security notes verbatim from the spec (sandbox network not scoped to the target; TUI Auto runs MCP tools without approval; output is untrusted).
+- [ ] **Step 2: Write `docs/MCP.md`:** adding a server in the dashboard, field reference (Global Constraints values), per-run checklist and `--mcp`, the mandatory-use rule (each available server is called before finish; tick only servers relevant to the run), security notes verbatim from the spec (sandbox network not scoped to the target; TUI Auto runs MCP tools without approval; output is untrusted).
 - [ ] **Step 3: Update** RUNTIME (where MCP joins the tool list), CONTAINER (stdio MCP container row), STATE (MCP is back, dashboard-managed). `internal/repostate` tests enforce doc honesty: run them.
 - [ ] **Step 4:** `make check` → PASS. `make vuln` → no new findings from the go-sdk.
 - [ ] **Step 5: Commit** `docs: MCP server support`.
