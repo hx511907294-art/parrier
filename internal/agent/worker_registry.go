@@ -47,6 +47,8 @@ type WorkerInfo struct {
 	// TodoID is the lead todo this worker covers (AgentSpec.TodoID), ticked as
 	// the worker starts and ends. Empty when the spec named none.
 	TodoID string `json:"todo_id,omitempty"`
+	// todoFailed is how this worker's last run ended, for a shared TodoID.
+	todoFailed bool
 }
 
 // WorkerRegistry owns worker naming, spawn limits, the shared concurrency
@@ -430,6 +432,32 @@ func (r *WorkerRegistry) TodoID(name string) string {
 		return info.TodoID
 	}
 	return ""
+}
+
+// EndTodo records how name's run ended and returns the status of the todo it
+// covers: in_progress while another worker on that todo has not ended, then
+// blocked if any of them failed, else done. Call it after SetStatus.
+func (r *WorkerRegistry) EndTodo(name string, ok bool) string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	info := r.byName[name]
+	if info == nil {
+		return ""
+	}
+	info.todoFailed = !ok
+	status := "done"
+	for _, other := range r.byName {
+		if other.TodoID != info.TodoID {
+			continue
+		}
+		if other.Status == workerIdle || other.Status == workerRunning {
+			return "in_progress"
+		}
+		if other.todoFailed {
+			status = "blocked"
+		}
+	}
+	return status
 }
 
 // SetStatus records a worker's terminal (or current) status.

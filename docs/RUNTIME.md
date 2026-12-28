@@ -62,8 +62,9 @@ the worker's `finding_ids`; the full report stays in its saved history. A run
 that ends cancels and joins every worker (`Shutdown`). A worker running when
 the process dies is not resumed on `--resume`; the lead calls it again, and
 it continues from its persisted history. Linked todos (`todo_id` on the
-worker spec) are set `in_progress` on start and `done`/`blocked` on finish by
-the engine.
+worker spec) are set `in_progress` on start by the engine; when several workers
+share one, it turns `done` once all have ended well, `blocked` once all have
+ended and one failed.
 
 **Messages mid-run**: a running worker calls `report_to_lead` to send an
 interim finding; it joins the same queue, so a waiting `wait_for_workers`

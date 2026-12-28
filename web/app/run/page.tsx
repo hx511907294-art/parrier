@@ -10,6 +10,7 @@ import { Count } from "@/components/count";
 import { CoverageList, FindingRail, Findings } from "@/components/findings";
 import { PendingCard } from "@/components/pending";
 import { Report } from "@/components/report";
+import { Todos, useTodos } from "@/components/todos";
 import { useLive } from "@/components/shell";
 import { ConfirmButton, duration, ErrorText, money, Severity, Skeleton, StateLabel, useAction } from "@/components/ui";
 import { api, ApiError, errorText, isLive, runPath, severities, type Run } from "@/lib/api";
@@ -74,7 +75,7 @@ function useEvents(name: string) {
   return { view, loading, error };
 }
 
-const tabs = ["Activity", "Findings", "Coverage", "Report"] as const;
+const tabs = ["Activity", "To-do", "Findings", "Coverage", "Report"] as const;
 type Tab = (typeof tabs)[number];
 
 function RunPage({ run }: { run: Run }) {
@@ -86,7 +87,8 @@ function RunPage({ run }: { run: Run }) {
   const [finding, setFinding] = useState<string>();
   const page = useReveal<HTMLDivElement>();
   const panel = useRef<HTMLDivElement>(null);
-  const counts: Partial<Record<Tab, number>> = { Findings: view.findings.length, Coverage: view.coverage.length };
+  const todos = useTodos(run.name, view);
+  const counts: Partial<Record<Tab, number>> = { "To-do": todos.reduce((n, l) => n + l.items.filter((i) => i.status !== "done").length, 0), Findings: view.findings.length, Coverage: view.coverage.length };
   const openFinding = (id: string) => {
     setFinding(id);
     setTab("Findings");
@@ -138,6 +140,7 @@ function RunPage({ run }: { run: Run }) {
           <div ref={panel} role="tabpanel" aria-label={tab} className={`flex min-h-0 flex-1 flex-col ${tab === "Activity" ? "" : "lg:overflow-y-auto lg:p-px"}`}>
             <div className={`flex w-full flex-col ${tab === "Activity" ? "min-h-0 flex-1" : tab === "Report" ? "@container" : "max-w-4xl"}`}>
               {tab === "Activity" && <Activity run={run} view={view} agent={agent} onAgent={setAgent} onFinding={openFinding} loading={loading} />}
+              {tab === "To-do" && <Todos lists={todos} />}
               {tab === "Findings" && <Findings items={view.findings} loading={loading} open={finding} onOpen={setFinding} />}
               {tab === "Coverage" && <CoverageList view={view} />}
               {tab === "Report" && <Report run={run} findings={view.findings} />}

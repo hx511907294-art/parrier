@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/cloudwego/eino/adk"
@@ -563,7 +564,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// the todo list that used to come from the lead's own first-pass recon.
 	delegateImperative := " Delegate: spawn role workers for independent tracks early and run the tracks through them in the background; you plan, route and consolidate."
 	if leadPartitioned {
-		delegateImperative = " Delegate: spawn the recon worker first; its completion seeds your todo; then spawn one worker per independent track. Calling a worker starts it in the background. You cannot execute tests yourself — you plan, route and consolidate."
+		delegateImperative = " Delegate: add your initial plan with the todo tool, then spawn the recon worker first; add a todo for each surface it reports; then spawn one worker per independent track. Calling a worker starts it in the background. You cannot execute tests yourself — you plan, route and consolidate."
 	}
 	query := "Begin the authorized assessment of " + info.Original + " in " + scanMode + " mode. Record coverage for every surface, file confirmed findings, and finish with finish_scan." + delegateImperative
 	if h := hostOf(info.Original); h != "" {
@@ -1146,6 +1147,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// onWorkerDone runs in a background worker's goroutine when the worker ends.
 	// It records the end the way the synchronous dispatch used to, and returns
 	// the lead-facing text that wait_for_workers delivers.
+	var todoEndMu sync.Mutex
 	onWorkerDone := func(name, out string, err error) string {
 		status := events.AgentCompleted
 		text := leadReport(out, lc.FindingIDsForAgent(name))
@@ -1167,11 +1169,11 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		}
 		// The todo is ticked before agent_finished is emitted, so anyone who sees
 		// the event also sees the todo file the worker's end wrote.
-		todo := "blocked"
-		if err == nil && status == events.AgentCompleted && workerReportedSuccess(out) {
-			todo = "done"
-		}
-		setWorkerTodo(name, todo)
+		// Workers can end together: the lock keeps a stale in_progress from
+		// being written after the last one's done.
+		todoEndMu.Lock()
+		setWorkerTodo(name, workerReg.EndTodo(name, err == nil && status == events.AgentCompleted && workerReportedSuccess(out)))
+		todoEndMu.Unlock()
 		diminishN.RecordWorkerDone(workerReg.Role(name))
 		if err != nil {
 			emit(events.NewAgentMessage("control", text))

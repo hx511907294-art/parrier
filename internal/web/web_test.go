@@ -751,3 +751,36 @@ func TestRunCanUseItsOwnModel(t *testing.T) {
 		t.Errorf("one run changed the provider's model to %q", f.Profiles[0].DefaultModel)
 	}
 }
+
+func TestTodosListEveryAgent(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	dir := filepath.Join(b.runs, "r1")
+	todos := filepath.Join(dir, "workspace", ".todos")
+	_ = os.MkdirAll(todos, 0o755)
+	_ = report.WriteRunRecord(dir, report.NewRunRecord("id", "r1", nil, "quick", "", true, time.Now()))
+	_ = os.WriteFile(filepath.Join(todos, "recon.json"), []byte(`[{"id":"todo-1","content":"crawl","status":"done"}]`), 0o644)
+	_ = os.WriteFile(filepath.Join(todos, "lead.json"), []byte(`[{"id":"todo-1","content":"plan","status":"pending"}]`), 0o644)
+	_ = os.WriteFile(filepath.Join(todos, "broken.json"), []byte(`{`), 0o644)
+	b.s.runs.tick()
+	outside := filepath.Join(t.TempDir(), "secret.json")
+	_ = os.WriteFile(outside, []byte(`[{"id":"todo-1","content":"outside"}]`), 0o644)
+	_ = os.Symlink(outside, filepath.Join(todos, "leak.json")) // unprivileged Windows cannot; skipped then
+
+	var got struct {
+		Lists []struct {
+			Agent string
+			Items []struct{ Content, Status string }
+		}
+	}
+	b.ok("GET", "/api/runs/r1/todos", nil, &got)
+	if len(got.Lists) != 2 || got.Lists[0].Agent != "lead" || got.Lists[1].Agent != "recon" {
+		t.Fatalf("lists = %+v", got.Lists)
+	}
+	if it := got.Lists[0].Items[0]; it.Content != "plan" || it.Status != "pending" {
+		t.Errorf("lead item = %+v", it)
+	}
+	if w := b.do("GET", "/api/runs/nope/todos", nil); w.Code != http.StatusNotFound {
+		t.Errorf("unknown run = %d", w.Code)
+	}
+}

@@ -121,6 +121,7 @@ func (s *Server) routes() http.Handler {
 	private.HandleFunc("GET /api/runs/{name}/resume", s.getResume)
 	private.HandleFunc("POST /api/runs/{name}/resume", s.postResume)
 	private.HandleFunc("DELETE /api/runs/{name}/queue", s.deleteQueue)
+	private.HandleFunc("GET /api/runs/{name}/todos", s.getTodos)
 	private.HandleFunc("GET /api/runs/{name}/files", s.getFiles)
 	private.HandleFunc("GET /api/runs/{name}/files/{file...}", s.getFile)
 
@@ -442,6 +443,54 @@ var (
 )
 
 // getFiles names the files of the run that getFile serves.
+type todoList struct {
+	Agent string            `json:"agent"`
+	Items []json.RawMessage `json:"items"`
+}
+
+// getTodos returns each agent's to-do list, the lead's first. A list that is
+// being rewritten or is corrupt is left out until the next read.
+func (s *Server) getTodos(w http.ResponseWriter, r *http.Request) {
+	name, _, ok := s.runName(w, r)
+	if !ok {
+		return
+	}
+	lists := []todoList{}
+	// os.Root refuses a symlink that leaves the run directory.
+	root, err := os.OpenRoot(s.runs.dir(name))
+	if err != nil {
+		fail(w, http.StatusNotFound, errors.New("no such run"))
+		return
+	}
+	defer root.Close()
+	entries, _ := fs.ReadDir(root.FS(), "workspace/.todos")
+	for _, e := range entries { // ReadDir sorts by name
+		agent, ok := strings.CutSuffix(e.Name(), ".json")
+		if !ok {
+			continue
+		}
+		raw, err := root.ReadFile("workspace/.todos/" + e.Name())
+		if err != nil {
+			continue
+		}
+		list := todoList{Agent: agent}
+		if json.Unmarshal(raw, &list.Items) != nil || len(list.Items) == 0 {
+			continue
+		}
+		lists = append(lists, list)
+	}
+	slices.SortStableFunc(lists, func(a, b todoList) int {
+		switch {
+		case a.Agent == "lead":
+			return -1
+		case b.Agent == "lead":
+			return 1
+		}
+		return 0
+	})
+	reply(w, map[string]any{"lists": lists})
+}
+
 func (s *Server) getFiles(w http.ResponseWriter, r *http.Request) {
 	name, _, ok := s.runName(w, r)
 	if !ok {

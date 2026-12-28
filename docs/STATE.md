@@ -32,6 +32,9 @@ Specs that are draft, approved or in progress. Each line: spec link · status ·
 
 Newest first. One line each: date, decision, why. Link a spec when there is one.
 
+- 2026-12-28: the dashboard shows the to-do lists, the lead plans before recon,
+  and a shared todo is `done` only when all its workers ended.
+  [Spec](superpowers/specs/2026-12-28-todo-panel-design.md).
 - 2026-12-28: running workers message the lead (`report_to_lead`,
   `send_to_agent`) and `balanced` runs 4 agents, so a long recon no longer
   stalls the scan. [Spec](superpowers/specs/2026-12-28-worker-lead-messages-design.md).
