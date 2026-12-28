@@ -134,3 +134,37 @@ func TestWorkerPromptListsMCP(t *testing.T) {
 		t.Fatalf("no servers: %q", s)
 	}
 }
+
+// task_done ends a stop-when-done run, so it is gated like finish_scan.
+func TestTaskDoneRefusedWhileMCPUnused(t *testing.T) {
+	cases := []struct {
+		u    mcpbridge.Usage
+		want bool // allowed
+	}{
+		{mcpbridge.Usage{Name: "inv", Description: "Asset inventory.", Available: true}, false},
+		{mcpbridge.Usage{Name: "inv", Description: "Asset inventory.", Calls: 1, Available: true}, true},
+		{mcpbridge.Usage{Name: "inv", Description: "Asset inventory.", Available: false}, true},
+	}
+	for _, c := range cases {
+		h := mcpHarness(t, c.u)
+		h.lc.SetStopWhenDone(true)
+		if _, err := h.lc.RecordFinding("lead", recordFindingArgs{Title: "Admin takeover", Severity: "critical", Evidence: "FLAG{abc}"}); err != nil {
+			t.Fatal(err)
+		}
+		if c.want {
+			if _, err := h.lc.TaskDone("vuln-0001", "got the flag"); err != nil {
+				t.Fatalf("usage %+v: %v", c.u, err)
+			}
+			continue
+		}
+		for i := 0; i < 2; i++ {
+			_, err := h.lc.TaskDone("vuln-0001", "got the flag")
+			if err == nil || !strings.Contains(err.Error(), "inv — Asset inventory.") || !strings.Contains(err.Error(), "finish_scan only succeeds once every available MCP server has been called") {
+				t.Fatalf("task_done %d: %v", i+1, err)
+			}
+		}
+		if h.lc.Finished() || h.lastEvent("task_done") != nil {
+			t.Fatal("refused task_done finished the run")
+		}
+	}
+}

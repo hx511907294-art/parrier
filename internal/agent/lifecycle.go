@@ -1358,16 +1358,7 @@ func (l *lifecycle) Finish(args finishScanArgs) (string, error) {
 	// call forces it; the operator's escape is seize.
 	if unused := unusedMCP(l.mcpUsage); len(unused) > 0 {
 		l.mu.Unlock()
-		names := make([]string, len(unused))
-		var b strings.Builder
-		fmt.Fprintf(&b, "refused: %d connected MCP server(s) were never called. The scan is NOT done — resolve this TODO before finishing:\n", len(unused))
-		for i, u := range unused {
-			names[i] = u.Name
-			fmt.Fprintf(&b, "  [ ] %s — %s\n", u.Name, strings.Join(strings.Fields(u.Description), " "))
-		}
-		b.WriteString(`Call at least one tool of each server above (its result can be "nothing relevant") before finish_scan. finish_scan only succeeds once every available MCP server has been called.`)
-		l.emit(events.NewAgentMessage("engine", "finish_scan refused: MCP server(s) never called: "+strings.Join(names, ", ")+"; the operator's stop is seize"))
-		return "", errors.New(b.String())
+		return "", l.refuseUnusedMCP(unused)
 	}
 	// The follow-up gate is ABSOLUTE: surfaces left as needs_follow_up are
 	// open work the lead must not walk away from — finishing over them is a
@@ -1579,6 +1570,10 @@ func (l *lifecycle) TaskDone(findingID, reason string) (string, error) {
 		return "", fmt.Errorf("finding %q is not confirmed (status=%s): confirm_finding it with reproduction evidence first, then call task_done", findingID, status)
 	}
 	l.mu.Unlock()
+	// task_done ends the run too, so the MCP gate applies here as well.
+	if unused := unusedMCP(l.mcpUsage); len(unused) > 0 {
+		return "", l.refuseUnusedMCP(unused)
+	}
 
 	l.emit(events.NewTaskDone(f.ID, f.Title, f.Severity, reason))
 
@@ -1592,6 +1587,22 @@ func (l *lifecycle) TaskDone(findingID, reason string) (string, error) {
 		return "", err
 	}
 	return "Task accepted; the run is finishing.", nil
+}
+
+// refuseUnusedMCP is the absolute refusal for finishing (finish_scan or
+// task_done) while an available MCP server has never been called. Call it
+// without l.mu held: it emits.
+func (l *lifecycle) refuseUnusedMCP(unused []mcpbridge.Usage) error {
+	names := make([]string, len(unused))
+	var b strings.Builder
+	fmt.Fprintf(&b, "refused: %d connected MCP server(s) were never called. The scan is NOT done — resolve this TODO before finishing:\n", len(unused))
+	for i, u := range unused {
+		names[i] = u.Name
+		fmt.Fprintf(&b, "  [ ] %s — %s\n", u.Name, strings.Join(strings.Fields(u.Description), " "))
+	}
+	b.WriteString(`Call at least one tool of each server above (its result can be "nothing relevant") before finish_scan. finish_scan only succeeds once every available MCP server has been called.`)
+	l.emit(events.NewAgentMessage("engine", "finish_scan refused: MCP server(s) never called: "+strings.Join(names, ", ")+"; the operator's stop is seize"))
+	return errors.New(b.String())
 }
 
 // finishEarlyLocked synthesizes the three report sections, marks the run
