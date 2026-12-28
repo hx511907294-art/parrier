@@ -350,6 +350,12 @@ func (e *Executor) runSlug() string {
 func (e *Executor) mountsTarget() bool { return e.hostTargets != "" && e.targetSub != "" }
 
 func (e *Executor) dockerArgs(name, program string, args ...string) []string {
+	out := append(e.baseArgs(name, "64m", e.env), e.image, program)
+	return append(out, args...)
+}
+
+// baseArgs is the hardened "docker run" argv up to, not including, the image.
+func (e *Executor) baseArgs(name, tmpSize string, env []string) []string {
 	out := []string{
 		"run", "--rm", "-i", "--name", name,
 		"--label", LabelSandbox + "=1",
@@ -366,7 +372,7 @@ func (e *Executor) dockerArgs(name, program string, args ...string) []string {
 		// the real command runs). exec_command wants a raw shell, not the
 		// image's proxy bootstrap; the toolbox is on PATH regardless.
 		"--entrypoint", "",
-		"--tmpfs", "/tmp:rw,nosuid,size=64m",
+		"--tmpfs", "/tmp:rw,nosuid,size=" + tmpSize,
 		"-v", e.hostWorkspace + ":" + WorkspaceMount,
 		"-w", WorkspaceMount,
 	}
@@ -378,11 +384,10 @@ func (e *Executor) dockerArgs(name, program string, args ...string) []string {
 			out = append(out, "--cap-add", c)
 		}
 	}
-	for _, kv := range e.env {
+	for _, kv := range env {
 		out = append(out, "-e", kv)
 	}
-	out = append(out, e.image, program)
-	return append(out, args...)
+	return out
 }
 
 // run starts one local process (the docker CLI) with a wall-clock timeout and
