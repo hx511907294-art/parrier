@@ -1,11 +1,15 @@
 "use client";
 
-import { Badge, Button, Input, Select, Switch, Tabs } from "@cloudflare/kumo";
-import { ArrowDown, ArrowUp, CaretRight, HandPalm, MagnifyingGlass, X } from "@phosphor-icons/react";
+import { Badge, Button, Input, LayerCard, Select, Switch, Tabs } from "@cloudflare/kumo";
+import {
+  ArrowDown, ArrowUp, Binoculars, BookOpen, Browser, CaretRight, FileText, Flag, Globe, HandPalm, Hourglass, ListChecks,
+  MagnifyingGlass, TerminalWindow, UsersThree, Wrench, X,
+} from "@phosphor-icons/react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { api, isLive, runPath, type Run } from "@/lib/api";
 import { gsap, still, useGSAP } from "@/lib/motion";
-import { argLine, blocks, sumUp, type Block, type Entry, type RunView } from "@/lib/run";
+import { argLine, asData, blocks, sumUp, words as asWords, type Block, type Entry, type RunView } from "@/lib/run";
+import { Fields } from "./fields";
 import { Figure } from "./figure";
 import { ReportText } from "./report";
 import { CopyButton, ErrorText, Severity, useAction } from "./ui";
@@ -25,7 +29,7 @@ export function Activity({ run, view, agent, onAgent, onFinding, loading }: { ru
   const seen = useRef<number>(undefined);
 
   const words = find.trim().toLowerCase();
-  const has = (e: Entry) => [e.agent, e.to, e.text, e.tool, argLine(e.args), e.result].some((s) => s?.toLowerCase().includes(words));
+  const has = (e: Entry) => [e.agent, e.to, e.text, e.tool, e.args && JSON.stringify(e.args), e.result].some((s) => s?.toLowerCase().includes(words));
   const mine = (a?: string) => !agent || a === agent;
   const kept = view.entries.filter((e) => (mine(e.agent) || mine(e.to)) && (log || e.kind !== "thought") && (!words || has(e)));
   const all: Block[] = log || words ? kept.map((entry) => ({ key: entry.key, entry })) : blocks(kept);
@@ -191,41 +195,81 @@ function Steps({ id, steps, showAgent, tail }: { id: string; steps: Entry[]; sho
   );
 }
 
+const toolIcons: [RegExp, typeof Wrench][] = [
+  [/^exec_command$/, TerminalWindow],
+  [/^recon|search$/, Binoculars],
+  [/^(http|proxy|caido)/, Globe],
+  [/^browser/, Browser],
+  [/file/, FileText],
+  [/^(todo|shared_state|list_)/, ListChecks],
+  [/agent/, UsersThree],
+  [/^wait/, Hourglass],
+  [/^(record|confirm|drop|pursue|finish|report)/, Flag],
+  [/skill/, BookOpen],
+];
+const toolIcon = (tool = "") => toolIcons.find(([re]) => re.test(tool))?.[1] ?? Wrench;
+
 function Call({ e, showAgent }: { e: Entry; showAgent: boolean }) {
   const [open, setOpen] = useState(false);
   const status = e.ok === false ? "failed" : e.ok ? "" : e.cut ? "cut off" : "running";
+  const said = argLine(e.args);
+  const Icon = toolIcon(e.tool);
+  const data = open && e.result ? asData(e.result) : undefined;
   const input = e.args && Object.entries(e.args).map(([k, v]) => `${k}: ${typeof v === "string" ? v : JSON.stringify(v, null, 2)}`).join("\n");
   return (
     <>
-      <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-7 w-full items-center gap-2.5 rounded-md px-1.5 text-left font-mono text-[13px] hover:bg-kumo-tint">
+      <button aria-expanded={open} onClick={() => setOpen(!open)} className="flex min-h-8 w-full items-center gap-2.5 rounded-md px-1.5 text-left text-[13px] hover:bg-kumo-tint">
         {showAgent && (
           <span title={e.agent} className="shrink-0">
             <Figure agent={e.agent} className="size-4" />
             <span className="sr-only">{e.agent}</span>
           </span>
         )}
-        <span className="min-w-0 truncate">{argLine(e.args) || e.tool}</span>
-        {status && <span className={`ml-auto shrink-0 ${e.ok === false ? "text-kumo-danger" : "text-kumo-subtle"} ${status === "running" ? "motion-safe:animate-pulse" : ""}`}>{status}</span>}
+        {/* A command speaks for itself: its icon is enough. */}
+        {e.tool === "exec_command" ? (
+          <Icon aria-label="Command" size={14} className="shrink-0 text-kumo-subtle" />
+        ) : (
+          <Badge variant="secondary" className="shrink-0 gap-1">
+            <Icon aria-hidden size={12} /> {asWords(e.tool ?? "")}
+          </Badge>
+        )}
+        <span className="min-w-0 truncate font-mono">{said}</span>
+        {status && (
+          <Badge appearance="dot" variant={status === "failed" ? "error" : status === "running" ? "success" : "neutral"} className={`ml-auto shrink-0 ${status === "running" ? "motion-safe:animate-pulse" : ""}`}>
+            {status}
+          </Badge>
+        )}
       </button>
       {open && (
-        <div className="my-1.5 grid gap-3 rounded-lg bg-kumo-recessed p-3 text-[13px]">
-          <p className="text-kumo-subtle">
-            {e.agent} used <span className="font-mono">{e.tool}</span>
-          </p>
-          {input && <Output name="Input" text={input} />}
-          {e.result && <Output name="Result" text={e.result} />}
+        <div className="my-1.5 grid gap-3 text-[13px]">
+          {input && (
+            <Output name="Input" about={`${e.agent} used ${e.tool}`} text={input}>
+              <Fields data={e.args} />
+            </Output>
+          )}
+          {e.result && (
+            <Output name="Result" about={data?.cut ? "shortened in the event log" : undefined} text={e.result}>
+              {data ? <Fields data={data.value} /> : <pre className="font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{e.result}</pre>}
+            </Output>
+          )}
         </div>
       )}
     </>
   );
 }
 
-const Output = ({ name, text }: { name: string; text: string }) => (
-  <div className="relative min-w-0">
-    <p className="font-medium">{name}</p>
-    <pre className="max-h-80 overflow-auto pr-10 font-mono whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</pre>
-    <CopyButton text={text} className="absolute top-0 right-0" />
-  </div>
+/** What went into or came out of a call. Copying gives the text as it was. */
+const Output = ({ name, about, text, children }: { name: string; about?: string; text: string; children: ReactNode }) => (
+  <LayerCard className="min-w-0">
+    <LayerCard.Secondary className="my-0! flex items-center gap-2 py-1.5!">
+      <span className="font-medium text-kumo-default">{name}</span>
+      {about && <span className="min-w-0 truncate text-[12px]">{about}</span>}
+      <CopyButton text={text} className="ml-auto" />
+    </LayerCard.Secondary>
+    <LayerCard.Primary className="min-w-0 px-3! py-2.5!">
+      <div className="max-h-96 min-w-0 overflow-auto">{children}</div>
+    </LayerCard.Primary>
+  </LayerCard>
 );
 
 /** Something that happened, not said by anyone. */

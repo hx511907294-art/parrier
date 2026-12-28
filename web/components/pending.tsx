@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRef } from "react";
 import { api, runPage, runPath, type Pending, type Run } from "@/lib/api";
 import { gsap, still, useGSAP } from "@/lib/motion";
+import { Fields } from "./fields";
 import { useLive } from "./shell";
 import { ErrorText, useAction } from "./ui";
 
@@ -17,7 +18,7 @@ export function PendingCard({ run, item, showRun, wide }: { run: Run; item: Pend
   const question = !!item.options?.length;
   const args = Object.entries(item.args ?? {});
   // One plain argument, such as a command, reads better without its name.
-  const body = !args.length ? item.text : args.length === 1 && typeof args[0][1] === "string" ? args[0][1] : JSON.stringify(item.args, null, 2);
+  const body = !args.length ? item.text : args.length === 1 && typeof args[0][1] === "string" ? args[0][1] : undefined;
   const send = (decision: string, scope = "once") =>
     action.run(() => api("POST", runPath(run.name) + "/control", { type: "decision", id: item.id, decision, scope })).then((ok) => ok && refresh());
 
@@ -43,6 +44,11 @@ export function PendingCard({ run, item, showRun, wide }: { run: Run; item: Pend
           )}
         </header>
         {body && (question ? <p>{body}</p> : <pre className="max-h-48 overflow-auto rounded-lg bg-kumo-recessed p-3 font-mono text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{body}</pre>)}
+        {body === undefined && args.length > 0 && (
+          <div className="max-h-64 overflow-auto rounded-lg bg-kumo-recessed p-3 text-[13px]">
+            <Fields data={item.args} />
+          </div>
+        )}
         {item.reason && <p className="text-kumo-subtle">{item.reason}</p>}
         </div>
         {run.owned ? (

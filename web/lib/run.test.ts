@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { severityRank } from "./api.ts";
-import { applyLines, argLine, blocks, emptyView, KEEP, lastCalls, sumUp, tree, verb, type Ev } from "./run.ts";
+import { applyLines, argLine, asData, blocks, emptyView, KEEP, lastCalls, sumUp, tree, verb, type Ev } from "./run.ts";
 
 const lines = (...events: Ev[]) => events.map((event, seq) => ({ seq, event }));
 
@@ -67,7 +67,7 @@ test("severities sort worst first, unknown last", () => {
 test("argLine", () => {
   assert.equal(argLine({ method: "POST", url: "http://t/" }), "POST http://t/");
   assert.equal(argLine({}), "");
-  assert.equal(argLine({ n: 1 }), '{"n":1}');
+  assert.equal(argLine({ n: 1 }), "n 1");
 });
 
 test("agents are listed under the agent that started them", () => {
@@ -130,4 +130,25 @@ test("the operator's messages show whether they were read", () => {
 test("verb names the program", () => {
   const v = (args: Record<string, unknown>, tool = "exec_command") => verb({ key: "", kind: "tool", agent: "", text: "", tool, args });
   assert.deepEqual([v({ command: "TOKEN=x sudo timeout 30 /usr/bin/nmap -sV h" }), v({ method: "GET", url: "/" }, "http_request"), v({}, "browser_open")], ["nmap", "GET", "browser open"]);
+});
+
+test("a call's line reads as words, never as JSON", () => {
+  assert.equal(argLine({ action: "add", items: [{ content: "Crawl the site", status: "pending" }, { content: "Test login" }] }), "add: Crawl the site; Test login");
+  assert.equal(argLine({ agents: [{ role: "recon", task: "Map it" }, { role: "exploit", task: "Try it" }] }), "recon: Map it; exploit: Try it");
+  assert.equal(argLine({ skill_name: "xss" }), "xss");
+  assert.equal(argLine({ max_depth: 3, all: true }), "max depth 3, all true");
+  assert.equal(argLine({ method: "GET", url: "http://t.test" }), "GET http://t.test");
+  assert.equal(argLine({}), "");
+});
+
+test("a result that is JSON is read as data, also when it was shortened", () => {
+  assert.deepEqual(asData('{"status": 404, "success": false}'), { value: { status: 404, success: false }, cut: false });
+  assert.deepEqual(asData('{"endpoints": [{"path": "/"}, {"path": "/adm…'), { value: { endpoints: [{ path: "/" }, { path: "/adm" }] }, cut: true });
+  assert.deepEqual(asData('{"status": 200, "succ'), { value: { status: 200 }, cut: true });
+  assert.deepEqual(asData('{"a": 1, "b": tr'), { value: { a: 1 }, cut: true });
+  assert.deepEqual(asData('["x", "y\\'), { value: ["x"], cut: true });
+});
+
+test("plain text and short answers are left as text", () => {
+  for (const text of ["HTTP/1.1 200 OK", "added todo-1", "200", '"quoted"', "[RUN STATE] 2 agents", "{ cd /tmp; ls; }", ""]) assert.equal(asData(text), undefined, text);
 });

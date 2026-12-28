@@ -212,15 +212,66 @@ function settle(entries: Entry[], to: string, fate: "read" | "lost") {
   if (i >= 0) entries[i] = { ...entries[i], fate };
 }
 
-/** One line that says what a tool call does. */
+/** A name from a tool or an argument, as words: max_depth is "max depth". */
+export const words = (name: string) => name.replaceAll("_", " ");
+
+const MAIN = ["command", "cmd", "url", "request", "target", "query", "task", "path", "title", "name", "skill_name", "surface", "content", "summary", "question"];
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const main = (o: Record<string, unknown>) => MAIN.map((k) => str(o[k])).find(Boolean) ?? "";
+
+/** One line that says what a tool call does, in words: never JSON. */
 export function argLine(args?: Record<string, unknown>): string {
   if (!args) return "";
-  for (const k of ["command", "cmd", "url", "request", "target", "query", "task", "path", "title", "name"]) {
-    const v = args[k];
-    if (typeof v === "string" && v) return typeof args.method === "string" ? `${args.method} ${v}` : v;
+  const said = main(args);
+  if (said) return typeof args.method === "string" ? `${args.method} ${said}` : said;
+  // A list says its entries: the tasks given, the to-dos added.
+  const entries = Object.values(args).find((v): v is unknown[] => Array.isArray(v) && v.length > 0);
+  if (entries) {
+    const each = entries.map((x) => (isObject(x) ? [str(x.role), main(x)].filter(Boolean).join(": ") : String(x))).filter(Boolean).join("; ");
+    if (each) return str(args.action) ? `${args.action}: ${each}` : each;
   }
-  const s = JSON.stringify(args);
-  return s === "{}" ? "" : s;
+  return Object.entries(args)
+    .filter(([, v]) => v !== "" && ["string", "number", "boolean"].includes(typeof v))
+    .map(([k, v]) => `${words(k)} ${v}`)
+    .join(", ");
+}
+
+/** A tool result that is a JSON object or list, also one the engine shortened. */
+export function asData(text: string): { value: unknown; cut: boolean } | undefined {
+  const src = text.trim();
+  if (!/^(\{\s*["}]|\[\s*["{[\]\d])/.test(src)) return;
+  try {
+    return { value: JSON.parse(src), cut: false };
+  } catch {}
+  // Shortened: close what is still open, at the end of the text or else after
+  // the last entry that is whole.
+  const body = src.replace(/(…|\.{3})$/, "");
+  const open: string[] = [];
+  const whole: [number, string][] = [];
+  let quoted = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (quoted) {
+      if (c === "\\") i++;
+      else if (c === '"') quoted = false;
+      continue;
+    }
+    if (c === '"') quoted = true;
+    else if (c === ",") whole.push([i, open.join("")]);
+    else if (c === "{" || c === "[") {
+      open.unshift(c === "{" ? "}" : "]");
+      whole.push([i + 1, open.join("")]);
+    } else if (c === "}" || c === "]") open.shift();
+  }
+  // A string cut inside a value is kept as far as it goes; a cut name is not.
+  const inValue = quoted && /(:\s*|\[\s*)"(?:[^"\\]|\\.)*$/.test(body);
+  const ends: [number, string][] = [...whole.reverse()];
+  if (inValue || !quoted) ends.unshift([body.length, (quoted ? '"' : "") + open.join("")]);
+  for (const [at, close] of ends) {
+    try {
+      return { value: JSON.parse(body.slice(0, at) + close), cut: true };
+    } catch {}
+  }
 }
 
 function cut(x: Entry): Entry {
