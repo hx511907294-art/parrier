@@ -43,6 +43,9 @@ func TestHeadlessWorkerToolPathNoWaitAgents(t *testing.T) {
 	if script.hasTool("lead", "wait_agents") {
 		t.Fatal("lead still advertises wait_agents")
 	}
+	if !script.hasTool("worker", "report_to_lead") || !script.hasTool("lead", "send_to_agent") {
+		t.Fatal("the message tools are not wired into the run")
+	}
 	if !script.hasTool("lead", "spawn_agents") || !script.hasTool("lead", "list_agents") {
 		t.Fatal("lead missing spawn_agents/list_agents")
 	}

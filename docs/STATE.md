@@ -32,6 +32,9 @@ Specs that are draft, approved or in progress. Each line: spec link · status ·
 
 Newest first. One line each: date, decision, why. Link a spec when there is one.
 
+- 2026-12-28: running workers message the lead (`report_to_lead`,
+  `send_to_agent`) and `balanced` runs 4 agents, so a long recon no longer
+  stalls the scan. [Spec](superpowers/specs/2026-12-28-worker-lead-messages-design.md).
 - 2026-12-26: `go.mod` pins `toolchain go1.27.5` (from 1.27.4), and
   `golang.org/x/net` moved to v0.64.0. Together they fix the seven vulnerabilities
   that `make vuln` reported.

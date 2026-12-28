@@ -104,7 +104,7 @@ type Result struct {
 }
 
 // applyOpsecPosture bounds real concurrent traffic without conflating OPSEC
-// with model effort or scan breadth. quiet=1, balanced=2, loud=4..8 agents.
+// with model effort or scan breadth. quiet=1, balanced=4, loud=4..8 agents.
 func applyOpsecPosture(s config.Settings) config.Settings {
 	switch s.OpsecPosture {
 	case "quiet":
@@ -117,7 +117,7 @@ func applyOpsecPosture(s config.Settings) config.Settings {
 			s.MaxConcurrentAgents = 8
 		}
 	default:
-		s.MaxConcurrentAgents = 2
+		s.MaxConcurrentAgents = 4
 	}
 	return s
 }
@@ -940,6 +940,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		privacy: privacyVault, stateDir: stateDir, policy: matrix,
 		identities: identityStore, llmSessionID: runName,
 		dynamicAndroid: dynamicAndroid, dynamicPackage: dynamicPackage, hermesAvailable: hermesAvailable,
+		registry: func() *WorkerRegistry { return workerReg },
 	})
 	workerReg = NewWorkerRegistry(factory, opts.Settings.MaxTotalAgents, opts.Settings.MaxConcurrentAgents, opts.Settings.MaxAgentDepth)
 	// agent_started for a worker fires on its first Invoke, not here at
@@ -999,6 +1000,10 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return fail("config_error", "wait tool setup failed: "+err.Error())
 	}
+	sendTool, err := newSendToAgentTool(workerReg)
+	if err != nil {
+		return fail("config_error", "send tool setup failed: "+err.Error())
+	}
 	decisionTool, err := NewDecisionTool("lead")
 	if err != nil {
 		return fail("config_error", "decision tool setup failed: "+err.Error())
@@ -1033,7 +1038,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return fail("config_error", "validate tool setup failed: "+err.Error())
 	}
-	rawTools = append(rawTools, spawnTool, listTool, waitTool, reviewTool, pursueTool, chainTool, validateTool)
+	rawTools = append(rawTools, spawnTool, listTool, waitTool, sendTool, reviewTool, pursueTool, chainTool, validateTool)
 	if interactive {
 		// request_decision parks the run until an operator answers; only expose it
 		// when a control channel is actually expected (TUI / PARRIER_INTERACTIVE=1).

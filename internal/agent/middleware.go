@@ -44,6 +44,7 @@ var ErrAgentTurnLimit = errors.New("agent turn limit reached")
 const (
 	operatorNote = "[USER INSTRUCTION] "
 	engineNote   = "[ENGINE NOTE] "
+	leadNote     = "[LEAD ORDER] "
 )
 
 // textOnlyFeedback is what the lead is told after each text-only reply in a row.
@@ -237,6 +238,13 @@ func (g *gateModel) Generate(ctx context.Context, in []*schema.Message, opts ...
 		}
 		// Text that arrived since the last request (an interrupt's steer, a
 		// message during a retry) rides the next request.
+		if orders := g.drainOrders(len(in)); len(orders) > 0 {
+			msg := []*schema.Message{schema.UserMessage(leadNote + strings.Join(orders, "\n\n"))}
+			if g.privacy != nil {
+				msg = maskMessages(msg, g.privacy)
+			}
+			input = append(append([]*schema.Message(nil), input...), msg...)
+		}
 		if ops := g.drainOperator(len(in)); len(ops) > 0 {
 			msg := []*schema.Message{schema.UserMessage(operatorNote + strings.Join(ops, "\n\n"))}
 			if g.privacy != nil {
@@ -376,7 +384,8 @@ func (g *gateModel) register(ctx context.Context) (context.Context, func()) {
 	return g.ctrl.RegisterFor(ctx, g.agentID)
 }
 
-// carriedText is delivered operator text and len(in) when it was first given.
+// carriedText is delivered operator or lead text, label included, and len(in)
+// when it was first given.
 type carriedText struct {
 	at   int
 	text string
@@ -400,10 +409,11 @@ func (g *gateModel) prepare(in []*schema.Message) []*schema.Message {
 			}
 			replay = append(replay, nil)
 			copy(replay[at+1:], replay[at:])
-			replay[at] = schema.UserMessage(operatorNote + c.text)
+			replay[at] = schema.UserMessage(c.text)
 		}
 		out = replay
 	}
+	orders := g.drainOrders(len(in))
 	operator := g.drainOperator(len(in))
 	var engine []string
 	if g.nudge != nil {
@@ -415,7 +425,7 @@ func (g *gateModel) prepare(in []*schema.Message) []*schema.Message {
 	for _, extra := range []struct {
 		from  string
 		texts []string
-	}{{engineNote, engine}, {operatorNote, operator}} {
+	}{{engineNote, engine}, {leadNote, orders}, {operatorNote, operator}} {
 		if len(extra.texts) > 0 {
 			out = append(append([]*schema.Message(nil), out...), schema.UserMessage(extra.from+strings.Join(extra.texts, "\n\n")))
 		}
@@ -448,7 +458,7 @@ func (g *gateModel) drainOperator(base int) []string {
 		}
 	}
 	if len(operator) > 0 {
-		g.carried = append(g.carried, carriedText{at: base, text: strings.Join(operator, "\n\n")})
+		g.carried = append(g.carried, carriedText{at: base, text: operatorNote + strings.Join(operator, "\n\n")})
 		if g.emit != nil {
 			g.emit(events.NewInstructionDelivered(g.agentID, len(operator)))
 		}
@@ -459,6 +469,15 @@ func (g *gateModel) drainOperator(base int) []string {
 	return operator
 }
 
+// drainOrders takes the lead's queued orders and carries them like operator text.
+func (g *gateModel) drainOrders(base int) []string {
+	orders := g.inbox.drainOrders()
+	if len(orders) > 0 {
+		g.carried = append(g.carried, carriedText{at: base, text: leadNote + strings.Join(orders, "\n\n")})
+	}
+	return orders
+}
+
 // withState appends the pinned [RUN STATE] block to the model-visible request.
 // It runs after Compact (compaction can never drop it) and the result is never
 // recorded as history. RUN STATE, operator text and engine notes change every turn, so
@@ -467,7 +486,7 @@ func (g *gateModel) drainOperator(base int) []string {
 func (g *gateModel) withState(in []*schema.Message) []*schema.Message {
 	out := append([]*schema.Message(nil), in...)
 	for i := len(out) - 1; i >= 0; i-- {
-		if out[i] != nil && !strings.HasPrefix(out[i].Content, operatorNote) && !strings.HasPrefix(out[i].Content, engineNote) {
+		if out[i] != nil && !strings.HasPrefix(out[i].Content, operatorNote) && !strings.HasPrefix(out[i].Content, engineNote) && !strings.HasPrefix(out[i].Content, leadNote) {
 			out[i] = llm.CacheBreakpoint(out[i])
 			break
 		}

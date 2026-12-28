@@ -883,6 +883,28 @@ func (r *WorkerRegistry) WaitCompletions(ctx context.Context, tick func()) ([]Wo
 	}
 }
 
+// Report queues a running worker's interim message with the completions, so a
+// waiting lead wakes on it and finish_scan refuses while it is unread.
+func (r *WorkerRegistry) Report(name, text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.completions = append(r.completions, WorkerCompletionText{Name: name, Text: "[interim report, still running] " + capText(text)})
+	r.notifyLocked()
+}
+
+// Order delivers a lead order to one running worker. False when it has no
+// invocation running (nothing would drain it).
+func (r *WorkerRegistry) Order(name, text string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	w := r.workers[name]
+	if w == nil || r.inflight[name] == 0 {
+		return false
+	}
+	w.Inbox().PushOrder(text)
+	return true
+}
+
 // PendingCompletions is the number of finished invocations not yet collected.
 func (r *WorkerRegistry) PendingCompletions() int {
 	r.mu.Lock()

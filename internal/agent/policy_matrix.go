@@ -74,6 +74,8 @@ var defaultToolRisk = map[string]Risk{
 	"list_agents":      RiskL0,
 	"shared_state":     RiskL0,
 	"wait_for_workers": RiskL0,
+	"report_to_lead":   RiskL0,
+	"send_to_agent":    RiskL0,
 	// recon_* are deterministic surface-discovery (GET crawl, JS/secret
 	// scraping, OpenAPI). recon_graphql is the one POST among them
 	// (introspection query), so it is a write/scan-with-payload like

@@ -65,6 +65,12 @@ it continues from its persisted history. Linked todos (`todo_id` on the
 worker spec) are set `in_progress` on start and `done`/`blocked` on finish by
 the engine.
 
+**Messages mid-run**: a running worker calls `report_to_lead` to send an
+interim finding; it joins the same queue, so a waiting `wait_for_workers`
+returns it while the worker keeps going. The lead answers with
+`send_to_agent`, delivered at the worker's next model call as `[LEAD ORDER]`,
+never as operator text. The `balanced` posture runs 4 agents at once.
+
 `PARRIER_PROVIDER_CONCURRENCY` (default `1`) serializes outbound model
 requests per provider, process-wide, to stay inside small plan concurrency
 allowances. At `1`, background workers overlap their tool execution but take

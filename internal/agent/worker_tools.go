@@ -155,12 +155,51 @@ func NewSpawnAgentsTool(reg *WorkerRegistry, parent string, parentDepth int, sta
 		})
 }
 
+type reportToLeadArgs struct {
+	Message string `json:"message" jsonschema:"description=What you found, with the URL or evidence the lead needs to act on it"`
+}
+
+// newReportToLeadTool builds a worker's mid-run channel to the lead.
+func newReportToLeadTool(reg *WorkerRegistry, name string) (tool.InvokableTool, error) {
+	return utils.InferTool("report_to_lead",
+		"Send the lead an interim finding while you keep working, so it can start other agents on it now. Call it as soon as you have something another agent could act on; do not wait for agent_finish.",
+		func(_ context.Context, args *reportToLeadArgs) (string, error) {
+			msg := strings.TrimSpace(args.Message)
+			if msg == "" {
+				return "", fmt.Errorf("message is required")
+			}
+			reg.Report(name, msg)
+			return "sent to the lead; keep working", nil
+		})
+}
+
+type sendToAgentArgs struct {
+	Agent   string `json:"agent" jsonschema:"description=Name of a running worker, e.g. recon"`
+	Message string `json:"message" jsonschema:"description=The new order, self-contained"`
+}
+
+// newSendToAgentTool builds the lead's channel to a running worker.
+func newSendToAgentTool(reg *WorkerRegistry) (tool.InvokableTool, error) {
+	return utils.InferTool("send_to_agent",
+		"Send a new order to a worker that is still running; it reads it at its next step without restarting. For a worker that already finished, call it by name instead.",
+		func(_ context.Context, args *sendToAgentArgs) (string, error) {
+			msg := strings.TrimSpace(args.Message)
+			if msg == "" {
+				return "", fmt.Errorf("message is required")
+			}
+			if !reg.Order(args.Agent, msg) {
+				return "", fmt.Errorf("worker %q is not running; call it by name to give it more work", args.Agent)
+			}
+			return "order queued for " + args.Agent + "; if it finishes before reading it, call it by name", nil
+		})
+}
+
 // NewWaitWorkersTool blocks until at least one background worker finishes, then
 // returns every finished worker's result. tick (may be nil) is the run's
 // liveness hook, called while blocked.
 func NewWaitWorkersTool(reg *WorkerRegistry, tick func()) (tool.InvokableTool, error) {
 	return utils.InferTool("wait_for_workers",
-		"Block until at least one background worker finishes, then return every finished worker's result. Returns immediately when no worker is running. Call it when you have nothing else useful to do while workers run.",
+		"Block until at least one background worker finishes or sends an interim report, then return everything ready. Returns immediately when no worker is running. Call it when you have nothing else useful to do while workers run.",
 		func(ctx context.Context, _ *struct{}) (string, error) {
 			done, err := reg.WaitCompletions(ctx, tick)
 			if err != nil {

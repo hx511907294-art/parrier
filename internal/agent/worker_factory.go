@@ -54,6 +54,9 @@ type workerFactoryDeps struct {
 	// llmSessionID is the run's stable OpenCode routing id (runName unless the
 	// operator pinned one); workers share the lead's bucket.
 	llmSessionID string
+	// registry returns the run's worker registry, which is built after these
+	// deps; report_to_lead queues into it.
+	registry func() *WorkerRegistry
 	// Android tool gating, computed once by the lead and mirrored for workers
 	// (workers execute; the lead is partitioned off execution tools).
 	dynamicAndroid  bool
@@ -239,6 +242,13 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			return nil, fmt.Errorf("worker shared_state tool failed: %w", err)
 		}
 		rawTools = append(rawTools, stateTool)
+		if deps.registry != nil {
+			reportTool, err := newReportToLeadTool(deps.registry(), name)
+			if err != nil {
+				return nil, fmt.Errorf("worker report_to_lead tool failed: %w", err)
+			}
+			rawTools = append(rawTools, reportTool)
+		}
 		// No spawn_agents for workers: only the lead dispatches worker calls, so a
 		// worker's children could never run and would just use up the agent limit.
 

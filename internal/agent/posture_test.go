@@ -13,8 +13,8 @@ func TestApplyOpsecPostureCaps(t *testing.T) {
 		t.Fatalf("quiet concurrency=%d, want 1", quiet.MaxConcurrentAgents)
 	}
 	balanced := applyOpsecPosture(config.Settings{OpsecPosture: "balanced", MaxConcurrentAgents: 4})
-	if balanced.MaxConcurrentAgents != 2 {
-		t.Fatalf("balanced concurrency=%d, want 2", balanced.MaxConcurrentAgents)
+	if balanced.MaxConcurrentAgents != 4 {
+		t.Fatalf("balanced concurrency=%d, want 4", balanced.MaxConcurrentAgents)
 	}
 	loud := applyOpsecPosture(config.Settings{OpsecPosture: "loud", MaxConcurrentAgents: 2})
 	if loud.MaxConcurrentAgents != 4 {
