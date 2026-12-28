@@ -17,8 +17,10 @@ host ── docker compose
           ├─ docker-proxy   The only container holding /var/run/docker.sock.
           │    │            Forwards an allowlist of Engine API calls.
           │    ▼
-          └─ sandbox        One container per agent command, created through
-                            the proxy. Mounts only that run's workspace.
+          ├─ sandbox        One container per agent command, created through
+          │                 the proxy. Mounts only that run's workspace.
+          └─ MCP server     One long-lived sandbox container per selected stdio
+                            MCP server, for the life of the run.
 ```
 
 Networks:
@@ -73,6 +75,15 @@ Can:
   read-only (nothing for a URL, host or IP target);
 - start, wait on, log, stop, and remove sandboxes it created;
 - pull and inspect the allowlisted sandbox image.
+
+A [stdio MCP server](MCP.md) is such a sandbox, named
+`parrier-<run>-mcp-<server>`, running `docker run --rm -i` from the sandbox
+image for as long as the run lasts, with Parrier speaking to it over stdin and
+stdout. It has the same network, mounts, capabilities and CPU, memory and PID
+limits as a command sandbox, a 512 MiB `/tmp` as its `HOME`, and only that
+server's own environment variables. It is removed when the run ends. A killed
+engine closes its stdin; if the server ignores that, remove it with
+`docker rm -f <name>`.
 
 Cannot:
 - privileged mode, host network, host PID or IPC, devices, published ports,

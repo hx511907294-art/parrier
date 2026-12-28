@@ -32,6 +32,9 @@ Specs that are draft, approved or in progress. Each line: spec link · status ·
 
 Newest first. One line each: date, decision, why. Link a spec when there is one.
 
+- 2026-12-28: MCP is back, managed from the dashboard. stdio servers run in a
+  sandbox container, and the agents must call every connected server before they
+  can finish. [Docs](MCP.md), [spec](superpowers/specs/2026-12-28-mcp-support-design.md).
 - 2026-12-28: the dashboard shows the to-do lists, the lead plans before recon,
   and a shared todo is `done` only when all its workers ended.
   [Spec](superpowers/specs/2026-12-28-todo-panel-design.md).

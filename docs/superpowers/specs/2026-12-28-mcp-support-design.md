@@ -1,6 +1,9 @@
 # MCP server support
 
-Status: draft, 2026-12-28
+**Status:** done
+**Date:** 2026-12-28
+**Owner:** Aaron Liu
+**Plan:** [2026-12-28-mcp-support.md](../plans/2026-12-28-mcp-support.md)
 
 ## Intent
 
@@ -93,10 +96,12 @@ API, mirroring providers (`internal/web/server.go`):
   stored one (as `putProvider` does for keys). Validation errors are 400s with
   a message; nothing invalid is ever stored.
 - `PUT /api/settings/mcp/{name}/enabled` flips the global switch.
-- `POST /api/settings/mcp/{name}/test`: connect and list tools, return the
-  tool names or the error (stdio runs in a throwaway sandbox container), as the
-  proxy and Shodan tests do. Lets the operator see a server works before a
-  scan.
+- `POST /api/settings/mcp/{name}/test`: the Test button. The web server runs
+  `parrier mcp-probe` as a child process (stdio runs in a throwaway sandbox
+  container) and returns the server's own tool names, the ones `allowed_tools`
+  matches, or the error. Lets the operator see a server works before a scan.
+
+New servers start switched off.
 
 UI: a new "MCP servers" section on `web/app/settings/page.tsx`
 (`web/components/settings/mcp.tsx`), same look as providers: a list with an
@@ -114,10 +119,11 @@ The run receives `PARRIER_MCP`: a comma list of server names to use, or
 `none`. Unset = every server with `enabled: true`. Set = exactly that list,
 regardless of `enabled`. Unknown names are a warning, not an error.
 
-- Web (primary): `web.Launch` gains `MCP []string json:"mcp,omitempty"`. The
-  launch form shows one checklist "MCP servers", pre-ticked from `enabled`,
-  hidden when none are configured. `nil` = defaults. Saved with the run's
-  launch state, so resume uses the same selection, not current defaults.
+- Web (primary): `web.Launch` gains `MCP []string json:"mcp"`, with no
+  `omitempty`: `null` = defaults, `[]` = none. The launch form shows one
+  checklist "MCP servers", pre-ticked from `enabled`, hidden when none are
+  configured. Saved with the run's launch state, so a resume from the dashboard
+  uses the same selection, not current defaults.
 - CLI: `--mcp inventory,tickets` / `--mcp none`; omitted = defaults.
 - TUI: no new UI. TUI runs use the global defaults. (Call: the dashboard is
   the focus; add a TUI checklist only if asked.)
@@ -136,8 +142,9 @@ Package `internal/mcpbridge`, restored from `dcf674c^` and trimmed (no
      network, workspace mount, target mount) plus the server's `env`, and
      returns the process's stdin/stdout as an `io.ReadWriteCloser`. The MCP
      client uses that as its transport. Stderr is kept in a 4 KiB ring buffer
-     for error messages. The container is killed at run end; an engine crash
-     is covered by the existing run-label cleanup.
+     for error messages. The container is killed at run end. If the engine
+     is killed, its stdin closes and a well-behaved server exits (`--rm` then
+     removes the container); there is no other cleanup.
    - `http`: go-sdk streamable client from the engine, with `headers`.
 3. **List tools**, apply `allowed_tools`, namespace as
    `mcp_<name>__<tool>` (truncate to 64 chars, as before).
@@ -206,10 +213,16 @@ each reusing an existing mechanism:
    It is in front of the lead every turn, so the servers never scroll out of
    context.
 4. **finish_scan gate (absolute).** `finish_scan` is refused while any
-   connected server that is still alive has zero calls, with a TODO naming
-   each one and its description. As with the needs_follow_up gate, there is no
-   "second call forces it"; the operator's escape is seize. A server that
-   failed to connect or exited is exempt (nothing to call).
+   available server has zero calls, with a TODO naming each one and its
+   description. `task_done` (stop-when-done runs) is gated the same way. As
+   with the needs_follow_up gate, there is no "second call forces it"; the
+   operator's escape is seize.
+
+Endings the engine starts itself are exempt: objective auto-finish, max turns,
+budget cap, seize, and a text-only stop. A server does not block when it failed
+to start, has exited, or exposes no tools (for example after `allowed_tools`).
+Call counts are not kept across resume, so a resumed run must call each server
+again.
 
 A **call** is any invocation of the server's tools by the lead or any worker,
 counted outside the approval gate, so an operator who denies the call still
@@ -219,11 +232,12 @@ unused, naming them (`modelWithGates.nudge`, like the existing nudgers).
 
 ## Approvals, privacy, events
 
-- Restore the `2142736` behaviour: MCP tools not named in the policy matrix
-  classify **L1** (operator approval in supervised/manual; auto unchanged).
-  Explicit matrix entries still apply; FORBIDDEN still refuses. TUI Auto runs
-  force the auto policy, so MCP tools run ungated there; `docs/MCP.md` says
-  so.
+Automatic runs (TUI/web Auto, auto policy) call MCP tools with no approval.
+Supervised/manual runs ask for MCP tools the policy doesn't name. An explicit
+FORBIDDEN entry always refuses.
+
+An MCP tool the policy matrix does not name classifies **L1**.
+
 - Privacy: tool arguments are unmasked before the call and results masked
   after, through the existing `newPrivacyTool` wrapper, as for built-ins.
 - Events: MCP calls emit the existing tool call/result events. New additive
@@ -243,6 +257,8 @@ unused, naming them (`modelWithGates.nudge`, like the existing nudgers).
   masks them on read, like provider keys.
 - Tool output is untrusted: bounded, masked, and labelled as data in the
   prompt section above. No other injection defence is promised.
+- Env and header values are redacted from error text, except values shorter
+  than 4 characters.
 - Approval gating per above.
 
 ## Docs and tests

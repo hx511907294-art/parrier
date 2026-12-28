@@ -121,6 +121,19 @@ the depth setting is the switch: standard/deep hints carry a "lead delegates"
 marker, the depth popup's footer states the rule, and the running header shows
 `full auto` / `cov:<profile>` badges for the non-default launch choices.
 
+## MCP servers
+
+The run's [MCP servers](MCP.md) are connected once, after the built-in tools are
+built. Their tools (`mcp_<server>__<tool>`) join the tool list of the lead and of
+every worker, including a lead whose execution tools are partitioned away, and
+pass through the same privacy, gate and approval wrappers. A server that fails to
+connect is reported (`mcp_server` event) and left out.
+
+Use is mandatory: `finish_scan` and `task_done` are refused while an available
+server has no call from the lead or any worker (`internal/agent/mcp.go`,
+`lifecycle.go`). The pinned RUN STATE block shows one line per server, and the
+lead gets one reminder at turn 3. Call counts live in memory only.
+
 ## HITL: approval and decision
 
 Every lead and worker tool call is wrapped by `ApprovalTool` (`approval.go`),

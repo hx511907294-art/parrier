@@ -31,6 +31,7 @@ on the host except `docker compose`. Alpha, PolyForm Noncommercial license.
 | `internal/privacy` | Reversible masking of target data before it reaches the model |
 | `internal/policy` | Target admission: bans and exemptions |
 | `internal/android`, `frida`, `caido`, `proxy` | Android devices, Frida, Caido sidecar, proxy pool |
+| `internal/mcpbridge` | Operator MCP servers ([docs/MCP.md](docs/MCP.md)) |
 | `internal/repostate` | Tests that keep these docs, the specs and version pins honest |
 | `skills/` | ~80 markdown playbooks loaded by the agents |
 | `benchmarks/` | Fixtures and checked-in scoreboards for `make bench` |

@@ -17,6 +17,11 @@ const pages = [
 		description: 'How Parrier runs entirely in Docker: topology, networks, mounts, and what the daemon proxy allows.',
 	},
 	{
+		from: 'MCP.md',
+		to: 'guides/mcp-servers.md',
+		description: 'Connect your own MCP servers: adding them in the dashboard, choosing them per run, and what they can reach.',
+	},
+	{
 		from: 'PRIVACY.md',
 		to: 'guides/privacy-gateway.md',
 		description: 'The per-run LLM privacy gateway: how target data is tokenized before it reaches a model provider.',
