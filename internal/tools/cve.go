@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -68,61 +70,33 @@ func cveSearch(ctx context.Context, cfg CVEConfig, in *CVESearchInput) (string, 
 	if base == "" {
 		base = "https://vulnerability.circl.lu"
 	}
-	type fetchResult struct {
-		records []cveRecord
-		total   int
-	}
-	var chosen *fetchResult
+	var records []cveRecord
 	var tried []string
+	var matched string // product half of the candidate that had records
+	partial := false
 	for _, pair := range candidates {
-		endpoint := fmt.Sprintf("%s/api/search/%s/%s?per_page=%d&page=1", base, url.PathEscape(pair[0]), url.PathEscape(pair[1]), limit)
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
-		if err != nil {
-			return "", err
+		results, incomplete, failure := fetchCVEPages(ctx, cfg.Client, fmt.Sprintf("%s/api/search/%s/%s", base, url.PathEscape(pair[0]), url.PathEscape(pair[1])))
+		if failure != "" {
+			return cveJSON(map[string]any{"success": false, "error": failure}), nil
 		}
-		req.Header.Set("User-Agent", browserUserAgent)
-		resp, err := cfg.Client.Do(req)
-		if err != nil {
-			return cveJSON(map[string]any{"success": false, "error": "CVE search network error: " + err.Error()}), nil
-		}
-		body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
-		resp.Body.Close()
-		if readErr != nil {
-			return cveJSON(map[string]any{"success": false, "error": "CVE search response read failed"}), nil
-		}
-		if resp.StatusCode == http.StatusNotFound {
-			tried = append(tried, pair[0]+"/"+pair[1])
-			continue
-		}
-		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return cveJSON(map[string]any{"success": false, "error": fmt.Sprintf("CVE search rejected the request (HTTP %d)", resp.StatusCode)}), nil
-		}
-		var payload struct {
-			TotalCount int              `json:"total_count"`
-			Results    map[string][]any `json:"results"`
-		}
-		if err := json.Unmarshal(body, &payload); err != nil {
-			return cveJSON(map[string]any{"success": false, "error": "CVE search returned an unexpected response"}), nil
-		}
-		records := flattenCVERecords(payload.Results)
 		tried = append(tried, pair[0]+"/"+pair[1])
-		if len(records) > 0 {
-			chosen = &fetchResult{records: records, total: payload.TotalCount}
+		if records = flattenCVERecords(results); len(records) > 0 {
+			matched, partial = pair[1], incomplete
 			break
 		}
 	}
-	if chosen == nil {
+	if len(records) == 0 {
 		return cveJSON(map[string]any{
 			"success": true, "query": cveQuery(product, versionOr(in.Version), in.Vendor, limit),
 			"results": []any{}, "candidates_tried": tried,
 			"note": "no indexed records found for the product candidates",
 		}), nil
 	}
-	summaries := make([]cveSummary, 0, len(chosen.records))
-	for _, rec := range chosen.records {
+	summaries := make([]cveSummary, 0, len(records))
+	for _, rec := range records {
 		sum := cveSummary{CVE: rec.CVE, Title: rec.Title, Description: rec.Description, Published: rec.Published, Severity: rec.Severity, AffectedRange: rec.AffectedRange}
 		if strings.TrimSpace(in.Version) != "" {
-			sum.VersionMatch = cveVersionMatch(rec.record, in.Version)
+			sum.VersionMatch = cveVersionMatch(rec.record, in.Version, normalizeCPE(product), matched)
 			if sum.VersionMatch == "" {
 				sum.VersionMatch = "unknown"
 			}
@@ -132,22 +106,85 @@ func cveSearch(ctx context.Context, cfg CVEConfig, in *CVESearchInput) (string, 
 	sort.SliceStable(summaries, func(i, j int) bool {
 		return cvssScore(summaries[i].Severity) > cvssScore(summaries[j].Severity)
 	})
-	truncated := len(summaries) > limit || (chosen.total > 0 && chosen.total > limit)
+	truncated := len(summaries) > limit || partial
 	if len(summaries) > limit {
 		summaries = summaries[:limit]
 	}
 	out := map[string]any{
 		"success": true, "query": cveQuery(product, versionOr(in.Version), in.Vendor, limit),
-		"total_indexed": chosen.total, "results": summaries, "truncated": truncated,
+		"total_indexed": len(records), "results": summaries, "truncated": truncated,
 		"candidates_tried": tried,
 	}
+	var notes []string
 	if strings.TrimSpace(in.Version) != "" {
-		out["note"] = "version_match is best-effort against the advisory's declared ranges; 'unknown' is unverified, not safe"
+		notes = append(notes, "version_match is best-effort against the advisory's declared ranges; 'unknown' is unverified, not safe")
 	}
 	if truncated {
-		out["note"] = strings.TrimSpace(fmt.Sprint(out["note"], " results are truncated; narrow the product or raise limit"))
+		notes = append(notes, "results are truncated; narrow the product or raise limit")
+	}
+	if partial {
+		notes = append(notes, "not every page was read, so a higher-scored CVE may be missing")
+	}
+	if len(notes) > 0 {
+		out["note"] = strings.Join(notes, "; ")
 	}
 	return cveJSON(out), nil
+}
+
+// cveMaxPages bounds one product lookup at 2000 advisory entries.
+const cveMaxPages = 20
+
+// fetchCVEPages reads every page of one vendor/product search. The API caps a
+// page at 100 entries and groups them by source, not by severity, so ranking
+// needs all of them. incomplete means some were left unread; failure is set
+// only when nothing at all could be read.
+func fetchCVEPages(ctx context.Context, client *http.Client, endpoint string) (results map[string][]any, incomplete bool, failure string) {
+	results = map[string][]any{}
+	seen := 0
+	for page := 1; page <= cveMaxPages; page++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, fmt.Sprintf("%s?per_page=100&page=%d", endpoint, page), nil)
+		if err != nil {
+			return results, true, "CVE search request could not be built"
+		}
+		req.Header.Set("User-Agent", browserUserAgent)
+		var payload struct {
+			TotalCount int              `json:"total_count"`
+			Results    map[string][]any `json:"results"`
+		}
+		resp, err := client.Do(req)
+		if err != nil {
+			failure = "CVE search network error: " + err.Error()
+		} else {
+			body, readErr := io.ReadAll(io.LimitReader(resp.Body, 8*1024*1024))
+			resp.Body.Close()
+			switch {
+			case readErr != nil:
+				failure = "CVE search response read failed"
+			case resp.StatusCode == http.StatusNotFound:
+				return results, page > 1, ""
+			case resp.StatusCode < 200 || resp.StatusCode >= 300:
+				failure = fmt.Sprintf("CVE search rejected the request (HTTP %d)", resp.StatusCode)
+			case json.Unmarshal(body, &payload) != nil:
+				failure = "CVE search returned an unexpected response"
+			}
+		}
+		if failure != "" {
+			if page > 1 {
+				return results, true, ""
+			}
+			return results, true, failure
+		}
+		got := 0
+		for source, items := range payload.Results {
+			results[source] = append(results[source], items...)
+			got += len(items)
+		}
+		seen += got
+		if got == 0 || seen >= payload.TotalCount {
+			return results, false, ""
+		}
+	}
+	return results, true, ""
 }
 
 func versionOr(v string) string { return strings.TrimSpace(v) }
@@ -336,14 +373,36 @@ func cveRangeLine(vm map[string]any) string {
 	return strings.Join(parts, " ")
 }
 
+// cveProductMatches reports whether an advisory's affected[] entry is one of
+// the searched products. It tolerates the vendor prefix ("Apache Tomcat" for
+// tomcat) and a trailing major number ("Log4j2" for log4j), and nothing else:
+// "Apache Tomcat Native" is another product.
+func cveProductMatches(entry map[string]any, products []string) bool {
+	product, _ := entry["product"].(string)
+	vendor, _ := entry["vendor"].(string)
+	got := normalizeCPE(product)
+	brand, _, _ := strings.Cut(normalizeCPE(vendor), "_")
+	for _, name := range []string{got, strings.TrimRight(got, "0123456789_")} {
+		for _, want := range products {
+			if name != "" && (name == want || name == brand+"_"+want) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // cveVersionMatch reports whether target provably falls inside a range the
-// advisory marks affected. Only "affected" is ever returned for a match; every
+// advisory marks affected for one of products (normalizeCPE form). Only "affected" is ever returned for a match; every
 // other outcome stays "unknown", because an unparsed range or an unsupported
 // versionType is unverified, never safe.
-func cveVersionMatch(rec map[string]any, target string) string {
+func cveVersionMatch(rec map[string]any, target string, products ...string) string {
 	affected, _ := cna(rec)["affected"].([]any)
 	for _, a := range affected {
 		m, _ := a.(map[string]any)
+		if !cveProductMatches(m, products) {
+			continue
+		}
 		defaultStatus, _ := m["defaultStatus"].(string)
 		versions, _ := m["versions"].([]any)
 		for _, v := range versions {
@@ -391,7 +450,8 @@ func cveVersionAffected(vm map[string]any, target string) bool {
 	less, _ := vm["lessThan"].(string)
 	lessEq, _ := vm["lessThanOrEqual"].(string)
 
-	if less == "" && lessEq == "" {
+	changes, _ := vm["changes"].([]any)
+	if less == "" && lessEq == "" && len(changes) == 0 {
 		// Point form: the advisory names one exact affected version.
 		if lower == "" {
 			return false
@@ -410,58 +470,82 @@ func cveVersionAffected(vm map[string]any, target string) bool {
 		bound, inclusive = lessEq, true
 	}
 	cmp, ok := versionCompare(target, bound)
-	if !ok {
+	if ok && (cmp > 0 || cmp == 0 && !inclusive) {
 		return false
 	}
-	if inclusive {
-		return cmp <= 0
+	if len(changes) == 0 {
+		return ok
 	}
-	return cmp < 0
+	return cveStatusAfterChanges(changes, target, ok)
 }
 
-// versionCompare compares two version strings field by field, numerically.
-// ok is false when either side is not a plain numeric version (a git hash,
-// "unspecified", a text prerelease); callers must read that as "cannot
-// decide", never as "inside the range".
+// cveStatusAfterChanges applies an entry's "changes" (fixes and regressions
+// inside its range) to target. bounded says the range's upper bound was
+// readable; when it was not (Log4Shell's is "log4j-core*"), only a later change
+// proves the record's timeline reaches past target.
+func cveStatusAfterChanges(changes []any, target string, bounded bool) bool {
+	affected, latest := true, ""
+	for _, c := range changes {
+		m, _ := c.(map[string]any)
+		at, _ := m["at"].(string)
+		cmp, ok := versionCompare(target, at)
+		if !ok {
+			return false
+		}
+		if cmp < 0 {
+			bounded = true
+			continue
+		}
+		if newer, _ := versionCompare(at, latest); latest == "" || newer > 0 {
+			status, _ := m["status"].(string)
+			affected, latest = strings.EqualFold(status, "affected"), at
+		}
+	}
+	return bounded && affected
+}
+
+// versionCompare compares two versions: the numeric fields first, then the
+// pre-release, so 2.0-beta9 < 2.0-rc1 < 2.0. ok is false when either side is
+// anything else (a git hash, "unspecified", free text); callers must read that
+// as "cannot decide", never as "inside the range".
 func versionCompare(a, b string) (int, bool) {
-	pa, okA := versionParts(a)
-	pb, okB := versionParts(b)
+	pa, preA, okA := versionParts(a)
+	pb, preB, okB := versionParts(b)
 	if !okA || !okB {
 		return 0, false
 	}
-	for i := 0; i < len(pa) || i < len(pb); i++ {
-		var x, y int
-		if i < len(pa) {
-			x = pa[i]
-		}
-		if i < len(pb) {
-			y = pb[i]
-		}
-		if x < y {
-			return -1, true
-		}
-		if x > y {
-			return 1, true
-		}
+	for len(pa) < len(pb) {
+		pa = append(pa, 0)
 	}
-	return 0, true
+	for len(pb) < len(pa) {
+		pb = append(pb, 0)
+	}
+	if cmp := slices.Compare(pa, pb); cmp != 0 {
+		return cmp, true
+	}
+	return slices.Compare(preA[:], preB[:]), true
 }
 
-func versionParts(v string) ([]int, bool) {
-	v = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(v)), "v")
-	fields := strings.FieldsFunc(v, func(r rune) bool { return r == '.' || r == '-' || r == '_' })
-	if len(fields) == 0 {
-		return nil, false
+var versionRe = regexp.MustCompile(`^v?(\d+(?:[._-]\d+)*)(?:[.-]?(alpha|beta|m|rc)[.-]?(\d*))?$`)
+
+// versionStages orders pre-releases; a final release ("") comes after them all.
+var versionStages = map[string]int{"alpha": 0, "beta": 1, "m": 2, "rc": 3, "": 4}
+
+// versionParts splits "9.0.0.M1" into [9 0 0] and the pre-release (stage, number).
+func versionParts(v string) (release []int, pre [2]int, ok bool) {
+	m := versionRe.FindStringSubmatch(strings.ToLower(strings.TrimSpace(v)))
+	if m == nil {
+		return nil, pre, false
 	}
-	out := make([]int, 0, len(fields))
-	for _, field := range fields {
+	for _, field := range strings.FieldsFunc(m[1], func(r rune) bool { return r == '.' || r == '-' || r == '_' }) {
 		n, err := strconv.Atoi(field)
 		if err != nil {
-			return nil, false
+			return nil, pre, false
 		}
-		out = append(out, n)
+		release = append(release, n)
 	}
-	return out, true
+	number, _ := strconv.Atoi(m[3]) // "rc" alone is rc0
+	return release, [2]int{versionStages[m[2]], number}, true
 }
 
 func cveCandidates(product, vendor string) [][2]string {
