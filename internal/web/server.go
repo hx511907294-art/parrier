@@ -133,6 +133,11 @@ func (s *Server) routes() http.Handler {
 	private.HandleFunc("DELETE /api/settings/providers/{id}", s.deleteProvider)
 	private.HandleFunc("POST /api/settings/providers/{id}/models", s.postModels)
 	private.HandleFunc("POST /api/settings/models", s.postListModels)
+	private.HandleFunc("POST /api/settings/mcp", s.postMCP)
+	private.HandleFunc("PUT /api/settings/mcp/{name}", s.putMCP)
+	private.HandleFunc("DELETE /api/settings/mcp/{name}", s.deleteMCP)
+	private.HandleFunc("PUT /api/settings/mcp/{name}/enabled", s.putMCPEnabled)
+	private.HandleFunc("POST /api/settings/mcp/{name}/test", s.postMCPTest)
 	private.HandleFunc("POST /api/settings/proxies", s.postProxies)
 	private.HandleFunc("DELETE /api/settings/proxies/{id}", s.deleteProxy)
 	private.HandleFunc("PUT /api/settings/proxies/mode", s.putProxyMode)
@@ -631,7 +636,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		"proxies": proxies, "proxy_mode": pool.Mode(), "proxy_error": proxyError,
 		"notify": n, "notify_errors": failures,
 		"remote": remote, "tunnel": s.tunnel.current(),
-		"apps": s.runs.apps(),
+		"apps": s.runs.apps(), "mcp_servers": mcpViews(f.MCPServers),
 	})
 }
 

@@ -35,6 +35,9 @@ func run(args []string) int {
 	if len(args) > 0 && args[0] == "web" {
 		return web.Main(args[1:], agent.Version)
 	}
+	if len(args) > 0 && args[0] == "mcp-probe" {
+		return mcpProbe(args[1:], os.Stdin, os.Stdout)
+	}
 	if len(args) > 0 && (args[0] == "android" || args[0] == "devices") {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
@@ -65,6 +68,7 @@ func run(args []string) int {
 		liveTargets    stringList
 		attach         stringList
 		prior          string
+		mcpServers     string
 	)
 	fs.BoolVar(&nonInteractive, "n", false, "non-interactive headless mode (the only mode implemented)")
 	fs.StringVar(&target, "t", "", "target: URL, host, IP, android:// package or app file (optional with --resume)")
@@ -80,6 +84,7 @@ func run(args []string) int {
 	fs.Var(&liveTargets, "live-target", "authorized live target for dynamic follow-up after static APK analysis (repeatable)")
 	fs.Var(&attach, "attach", "operator file staged into the run workspace for the agents (repeatable)")
 	fs.StringVar(&prior, "prior", "", "previous run directory whose findings/coverage/report are staged into this run (the extension flow)")
+	fs.StringVar(&mcpServers, "mcp", "", "MCP servers for this run: a comma list of names, or none (default: the ones enabled in the dashboard)")
 	fs.BoolVar(&version, "version", false, "print version and exit")
 	if err := fs.Parse(args); err != nil {
 		return 1
@@ -134,6 +139,9 @@ func run(args []string) int {
 	fs.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	if visited["max-budget"] {
 		settings.BudgetUSD = maxBudget
+	}
+	if visited["mcp"] {
+		_ = os.Setenv("PARRIER_MCP", mcpServers) // read by the engine through Options.Env
 	}
 	if visited["max-turns"] {
 		if maxTurns <= 0 {

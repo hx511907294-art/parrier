@@ -34,6 +34,10 @@ const (
 func TestMain(m *testing.M) {
 	switch os.Getenv(fakeEnv) {
 	case "engine":
+		if len(os.Args) > 1 && os.Args[1] == "mcp-probe" {
+			fakeProbe(os.Args[2:])
+			os.Exit(0)
+		}
 		fakeEngine(os.Args[1:])
 		os.Exit(0)
 	}
