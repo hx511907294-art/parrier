@@ -35,7 +35,7 @@ on the host except `docker compose`. Alpha, PolyForm Noncommercial license.
 | `internal/repostate` | Tests that keep these docs, the specs and version pins honest |
 | `skills/` | ~80 markdown playbooks loaded by the agents |
 | `benchmarks/` | Fixtures and checked-in scoreboards for `make bench` |
-| `docs/` | Design docs; `docs/site` is the Astro site generated from them |
+| `docs/` | Design docs; `docs/site` is the Fumadocs (Next.js) site built from them |
 | `docs/superpowers/` | Specs and plans for changes ([README](docs/superpowers/specs/README.md)) |
 | `third_party/` | Exact copies of modules that are no longer published; never edit or format them |
 | `install/`, `packaging/` | Installers and the Windows release build |
@@ -67,6 +67,6 @@ Go version comes from `go.mod`. The docs site needs Node: `cd docs/site && npm c
   lists them).
 - Tests are hermetic: no reliance on `$HOME`, `$TMPDIR` length, or tools
   installed on the host. Inject them (see `FridaOptions.HostVersion`).
-- Edit `docs/*.md`, never the generated pages in `docs/site/src/content/docs/guides|reference`.
+- Edit `docs/*.md`, never the generated pages in `docs/site/content/docs/guides|reference` (the `.md` ones; the `.mdx` pages there are hand-written).
 - `docs/EVENTS.md` is a contract: changes are additive within v2 or bump `schema_version`.
 - Keep [docs/STATE.md](docs/STATE.md) true in the same change that makes it false.

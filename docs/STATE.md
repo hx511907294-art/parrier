@@ -32,6 +32,9 @@ Specs that are draft, approved or in progress. Each line: spec link · status ·
 
 Newest first. One line each: date, decision, why. Link a spec when there is one.
 
+- 2026-12-28: The docs site moved from Astro Starlight to Fumadocs on Next.js
+  (static export to `docs/site/out`), matching the captain site. Pages keep their
+  URLs at the root; `docs/*.md` stay the source of the generated pages.
 - 2026-12-28: MCP is back, managed from the dashboard. stdio servers run in a
   sandbox container, and the agents must call every connected server before they
   can finish. [Docs](MCP.md), [spec](superpowers/specs/2026-12-28-mcp-support-design.md).
