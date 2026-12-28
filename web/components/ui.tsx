@@ -97,7 +97,7 @@ export function Input({ label, hint, className, mono, ...p }: FieldProps & { mon
   );
 }
 
-export function Textarea({ label, hint, mono, className, onChange, ...p }: FieldProps & { mono?: boolean; value: string; onChange: (v: string) => void; required?: boolean; spellCheck?: boolean; placeholder?: string }) {
+export function Textarea({ label, hint, mono, className, onChange, ...p }: FieldProps & { mono?: boolean; value: string; onChange: (v: string) => void; required?: boolean; spellCheck?: boolean; placeholder?: string; maxLength?: number }) {
   return (
     <div className={className}>
       <InputArea label={label} description={hint} autoResize minRows={3} maxRows={14} className={`w-full ${mono ? "font-mono text-[13px]" : ""}`} onValueChange={onChange} {...p} />

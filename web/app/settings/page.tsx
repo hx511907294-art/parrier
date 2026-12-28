@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Notifications, RemoteAccess } from "@/components/settings/channels";
 import { EngineForm, Password, Proxies } from "@/components/settings/engine";
+import { MCPServers } from "@/components/settings/mcp";
 import { Models } from "@/components/settings/models";
 import { ErrorText, Page, Skeleton } from "@/components/ui";
 import { api, errorText, settingsTabs, type Settings } from "@/lib/api";
@@ -12,7 +13,7 @@ import { useReveal } from "@/lib/motion";
 
 export type TabProps = { settings: Settings; reload: () => Promise<void> };
 
-const views: Record<string, (p: TabProps) => ReactNode> = { models: Models, engine: EngineForm, proxies: Proxies, notifications: Notifications, remote: RemoteAccess, password: Password };
+const views: Record<string, (p: TabProps) => ReactNode> = { models: Models, engine: EngineForm, proxies: Proxies, mcp: MCPServers, notifications: Notifications, remote: RemoteAccess, password: Password };
 
 export default function Route() {
   return (

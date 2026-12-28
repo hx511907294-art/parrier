@@ -1,6 +1,6 @@
 "use client";
 
-import { Banner, Button, LayerCard, LinkButton } from "@cloudflare/kumo";
+import { Banner, Button, Checkbox, LayerCard, LinkButton } from "@cloudflare/kumo";
 import { RocketLaunch, Warning } from "@phosphor-icons/react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -37,12 +37,15 @@ function NewRun({ resume }: { resume: string }) {
       ([s, old]) => {
         setSettings(s);
         setSaved(old?.saved ?? true);
-        setForm(
-          old?.launch ?? {
+        // No saved choice (a new run, or an old one) means the servers switched on in settings.
+        const mcp = old?.launch.mcp ?? (s.mcp_servers ?? []).filter((m) => m.enabled).map((m) => m.name);
+        setForm({
+          ...(old?.launch ?? {
             target: "", scan_mode: "standard", budget: 0, auto: false, stop_when_done: false, coverage: "light",
             privacy: s.engine.privacy, posture: s.engine.posture, provider: s.selected, roles: s.role_models,
-          },
-        );
+          }),
+          mcp,
+        });
       },
       (e) => setError(errorText(e)),
     );
@@ -76,7 +79,8 @@ function NewRun({ resume }: { resume: string }) {
     );
 
   const submit = async () => {
-    const body = { ...form, app: resume || source === "app" ? form.app : undefined, target: !resume && source === "app" ? "" : form.target };
+    // Always an explicit list: [] means no servers, never the defaults.
+    const body = { ...form, mcp: form.mcp ?? [], app: resume || source === "app" ? form.app : undefined, target: !resume && source === "app" ? "" : form.target };
     let name = resume;
     const ok = await action.run(async () => {
       if (resume) await api("POST", runPath(resume) + "/resume", body);
@@ -97,6 +101,8 @@ function NewRun({ resume }: { resume: string }) {
     ["Budget", form.budget ? `$${form.budget.toFixed(2)}` : "No limit"],
     ["Target data", form.privacy ? "Hidden from the model" : "Sent to the model"],
   ];
+  const servers = settings.mcp_servers ?? [];
+  if (servers.length) summary.push(["MCP servers", form.mcp?.length ? form.mcp.join(", ") : "None"]);
 
   return (
     <Page
@@ -264,6 +270,22 @@ function NewRun({ resume }: { resume: string }) {
               onChange={(stop_when_done) => set({ stop_when_done })}
             />
           </Section>
+
+          {servers.length > 0 && (
+            <Section title="MCP servers">
+              <Checkbox.Group
+                legend="Servers for this run"
+                appearance="card"
+                value={form.mcp ?? []}
+                onValueChange={(mcp) => set({ mcp })}
+                description="Every ticked server must be used by the agents before the scan can finish."
+              >
+                {servers.map((m) => (
+                  <Checkbox.Item key={m.name} value={m.name} label={m.name} description={m.description.split("\n")[0]} />
+                ))}
+              </Checkbox.Group>
+            </Section>
+          )}
         </div>
 
         <aside data-reveal className="grid gap-4 lg:sticky lg:top-8">
@@ -273,7 +295,7 @@ function NewRun({ resume }: { resume: string }) {
               {summary.map(([name, value]) => (
                 <div key={name}>
                   <dt className="text-[13px] text-kumo-subtle">{name}</dt>
-                  <dd className={`[overflow-wrap:anywhere] ${name === "Target" ? "font-mono text-[13px]" : "first-letter:uppercase"}`}>{value}</dd>
+                  <dd className={`[overflow-wrap:anywhere] ${name === "Target" || name === "MCP servers" ? "font-mono text-[13px]" : "first-letter:uppercase"}`}>{value}</dd>
                 </div>
               ))}
             </dl>
