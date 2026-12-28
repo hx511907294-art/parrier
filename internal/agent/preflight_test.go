@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"parrier/internal/sandbox"
@@ -20,5 +21,7 @@ func TestMain(m *testing.M) {
 	// then hold the only slot and stall the lead, so the test binary gets room
 	// for the lead and two workers to call the provider at once.
 	os.Setenv("PARRIER_PROVIDER_CONCURRENCY", "8")
+	// Runs load MCP servers from the provider store: never the operator's.
+	os.Setenv("PARRIER_PROVIDERS_PATH", filepath.Join(os.TempDir(), "parrier-agent-test-none", "providers.json"))
 	os.Exit(m.Run())
 }

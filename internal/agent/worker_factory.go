@@ -17,6 +17,7 @@ import (
 	"parrier/internal/config"
 	"parrier/internal/events"
 	"parrier/internal/llm"
+	"parrier/internal/mcpbridge"
 	"parrier/internal/policy"
 	"parrier/internal/privacy"
 	"parrier/internal/proxy"
@@ -48,6 +49,7 @@ type workerFactoryDeps struct {
 	ctrl           *events.Controller
 	leadModel      model.BaseModel[*schema.Message]
 	privacy        *privacy.Vault
+	mcp            *mcpbridge.Manager // nil: no MCP servers
 	stateDir       string
 	policy         *PolicyMatrix
 	identities     *tools.IdentityStore
@@ -231,6 +233,7 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			return nil, fmt.Errorf("worker lifecycle tools failed: %w", err)
 		}
 		rawTools = append(rawTools, lcTools...)
+		rawTools = append(rawTools, deps.mcp.Tools()...)
 		state := &workerState{}
 		finishTool, err := newAgentFinishTool(state, name, role, deps.lifecycle)
 		if err != nil {

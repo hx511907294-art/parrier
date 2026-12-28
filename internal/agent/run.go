@@ -19,12 +19,14 @@ import (
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/components/tool"
 	"github.com/cloudwego/eino/schema"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"parrier/internal/privacy"
 
 	"parrier/internal/android"
 	"parrier/internal/config"
 	"parrier/internal/events"
+	"parrier/internal/launch"
 	"parrier/internal/llm"
 	"parrier/internal/policy"
 	"parrier/internal/proxy"
@@ -93,6 +95,9 @@ type Options struct {
 	// proxy pre-flight needs when PARRIER_CAIDO_URL is unset; production shells
 	// out to docker.
 	CaidoSidecar func(context.Context, caidoSidecarConfig) (*caidoSidecar, error)
+	// MCPTransport is a test seam for MCP server connections; nil = stdio in
+	// the sandbox or streamable HTTP.
+	MCPTransport func(launch.MCPServer) (mcp.Transport, error)
 }
 
 // Result is the run outcome. ExitCode: 0 clean, 1 fatal error,
@@ -886,6 +891,14 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	if err != nil {
 		return fail("config_error", "tool setup failed: "+err.Error())
 	}
+	// Operator MCP servers: the lead and every worker get their tools, through
+	// the same privacy, gate and approval wrapping as the built-ins.
+	mcpServers := selectedMCP(opts)
+	mcpManager := startMCP(ctx, opts, mcpServers, executor, func(text string) string {
+		return sandbox.BoundOutput(workspace.Root, text)
+	}, emit)
+	defer mcpManager.Close()
+	rawTools = append(rawTools, mcpManager.Tools()...)
 	registry.Add(report.ObservedAgent{
 		AgentID: "lead", AgentName: "lead", Status: "running",
 		Skills: catalog.Names(), Task: query, IsRoot: true,
@@ -938,7 +951,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 		workspace: workspace, proxyPool: proxyPool, legacyRegistry: registry,
 		lifecycle: lc, meter: m, catalog: catalog, executor: executor, checker: checker,
 		shared: shared, emit: emit, activity: activity, ctrl: ctrl, leadModel: baseModel,
-		privacy: privacyVault, stateDir: stateDir, policy: matrix,
+		privacy: privacyVault, mcp: mcpManager, stateDir: stateDir, policy: matrix,
 		identities: identityStore, llmSessionID: runName,
 		dynamicAndroid: dynamicAndroid, dynamicPackage: dynamicPackage, hermesAvailable: hermesAvailable,
 		registry: func() *WorkerRegistry { return workerReg },
@@ -1132,6 +1145,9 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	instruction := systemPrompt(info, scanMode, catalog.Essential()+catalog.Prompt(), objectivePattern, opts.Settings.OpsecPosture, leadPartitioned)
 	if stopWhenDone {
 		instruction += stopWhenDonePrompt
+	}
+	if section := mcpPromptSection(mcpServers, mcpManager.Statuses()); section != "" {
+		instruction += "\n" + section
 	}
 	// The lead sees every spawned worker as a callable tool info; the unknown-tool
 	// handler dispatches a worker invocation to the registry.

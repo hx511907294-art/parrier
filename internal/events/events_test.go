@@ -391,3 +391,21 @@ func TestInterruptForCancelsOnlyThatAgent(t *testing.T) {
 		t.Fatal("wrong agent cancelled")
 	}
 }
+
+func TestNewMCPServerEvent(t *testing.T) {
+	for _, tc := range []struct {
+		ev   *Event
+		want string
+	}{
+		{NewMCPServer("inv", "http", 0, "boom"), `{"type":"mcp_server","name":"inv","transport":"http","tool_count":0,"error":"boom"}`},
+		{NewMCPServer("inv", "stdio", 2, ""), `{"type":"mcp_server","name":"inv","transport":"stdio","tool_count":2}`},
+	} {
+		got, err := json.Marshal(tc.ev)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != tc.want {
+			t.Errorf("got  %s\nwant %s", got, tc.want)
+		}
+	}
+}
