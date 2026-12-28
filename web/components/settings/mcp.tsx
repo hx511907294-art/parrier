@@ -152,7 +152,7 @@ function ServerForm({ server, onDone }: { server?: MCPServer; onDone: () => Prom
   const [form, setForm] = useState({
     name: server?.name ?? "", description: server?.description ?? "", transport: server?.transport ?? "stdio",
     command: server?.command ?? "", args: (server?.args ?? []).join("\n"), url: server?.url ?? "",
-    allowed: (server?.allowed_tools ?? []).join(", "), timeout: server?.call_timeout_seconds ?? 0, enabled: true,
+    allowed: (server?.allowed_tools ?? []).join(", "), timeout: server?.call_timeout_seconds ?? 0, enabled: false,
   });
   const [env, setEnv] = useState(toPairs(server?.env));
   const [headers, setHeaders] = useState(toPairs(server?.headers));
