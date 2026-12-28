@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"parrier/internal/launch"
 )
@@ -16,9 +17,19 @@ import (
 // stdin in the runs folder and lists one tool.
 func fakeProbe(args []string) {
 	in, _ := io.ReadAll(os.Stdin)
-	_ = os.WriteFile(filepath.Join(flagValue(args, "--output"), "probe-stdin.json"), in, 0o644)
+	scratch := flagValue(args, "--scratch")
+	if _, err := os.Stat(scratch); err != nil {
+		fmt.Println(`{"error":"no scratch folder"}`)
+		return
+	}
+	_ = os.WriteFile(filepath.Join(filepath.Dir(scratch), "probe-stdin.json"), in, 0o644)
+	if os.Getenv(probeHangEnv) != "" {
+		time.Sleep(30 * time.Second) // killed before it can clean up
+	}
 	fmt.Println(`{"tools":["x"]}`)
 }
+
+const probeHangEnv = "PARRIER_WEB_TEST_PROBE_HANG"
 
 func mcpServer() map[string]any {
 	return map[string]any{"name": "inv", "description": "inventory", "transport": "stdio", "command": "inv-server",
@@ -170,5 +181,31 @@ func TestMCPProbeEndpoint(t *testing.T) {
 	}
 	if w := b.do("POST", "/api/settings/mcp/nope/test", nil); w.Code != 400 {
 		t.Errorf("probing an unknown server = %d", w.Code)
+	}
+	if left, _ := filepath.Glob(filepath.Join(b.runs, ".mcp-probe-*")); len(left) != 0 {
+		t.Errorf("scratch left: %v", left)
+	}
+}
+
+// A probe that is killed (timeout, or the browser gave up) cannot clean up,
+// so the dashboard removes its scratch folder and its container itself.
+func TestMCPProbeKilledIsCleanedUp(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	b.ok("POST", "/api/settings/mcp", mcpServer(), nil)
+	t.Setenv(probeHangEnv, "1")
+	var removed []string
+	b.s.removeContainer = func(name string) { removed = append(removed, name) }
+	b.s.probeTimeout = 300 * time.Millisecond
+	var out struct{ Error string }
+	b.ok("POST", "/api/settings/mcp/inv/test", nil, &out)
+	if !strings.Contains(out.Error, "did not finish") {
+		t.Errorf("probe = %+v", out)
+	}
+	if left, _ := filepath.Glob(filepath.Join(b.runs, ".mcp-probe-*")); len(left) != 0 {
+		t.Errorf("scratch left: %v", left)
+	}
+	if len(removed) != 1 || !strings.HasPrefix(removed[0], "parrier-mcp-probe-") || !strings.HasSuffix(removed[0], "-mcp-inv") {
+		t.Errorf("containers removed: %v", removed)
 	}
 }

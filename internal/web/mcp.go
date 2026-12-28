@@ -6,9 +6,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"parrier/internal/launch"
@@ -143,8 +147,17 @@ func (s *Server) putMCPEnabled(w http.ResponseWriter, r *http.Request) {
 	}))
 }
 
+// removeDockerContainer force-removes a probe's container, as the engine's
+// StopSession would have.
+func removeDockerContainer(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = exec.CommandContext(ctx, "docker", "rm", "-f", name).Run()
+}
+
 // postMCPTest connects one saved server in a throwaway sandbox (the engine's
-// mcp-probe) and answers {"tools":[...]} or {"error":"..."}.
+// mcp-probe) and answers {"tools":[...]} or {"error":"..."}. The handler owns
+// the scratch folder and the container, so a killed probe leaves neither.
 func (s *Server) postMCPTest(w http.ResponseWriter, r *http.Request) {
 	f, err := s.store.Load()
 	i := 0
@@ -155,12 +168,32 @@ func (s *Server) postMCPTest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	in, _ := json.Marshal(f.MCPServers[i]) // real secrets, on stdin only
-	ctx, cancel := context.WithTimeout(r.Context(), mcpProbeTimeout)
+	srv := f.MCPServers[i]
+	in, _ := json.Marshal(srv) // real secrets, on stdin only
+	id := "mcp-probe-" + launch.RandomRunSuffix()
+	scratch := filepath.Join(s.runs.runsDir, "."+id)
+	if err := os.MkdirAll(scratch, 0o755); err != nil {
+		fail(w, http.StatusInternalServerError, errors.New("the scratch folder cannot be made"))
+		return
+	}
+	defer os.RemoveAll(scratch)
+	if srv.Transport == "stdio" {
+		// The name sandbox.Executor.MCPContainerName gives RunID id.
+		defer s.removeContainer("parrier-" + id + "-mcp-" + srv.Name)
+	}
+	// Not the request's context: a browser that gives up must not kill the
+	// probe before it cleans up.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), s.probeTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, s.runs.engineBin, "mcp-probe", "--output", s.runs.runsDir)
-	cmd.Stdin = bytes.NewReader(in)
+	cmd := exec.CommandContext(ctx, s.runs.engineBin, "mcp-probe", "--scratch", scratch)
+	cmd.Cancel = func() error {
+		if runtime.GOOS == "windows" {
+			return cmd.Process.Kill()
+		}
+		return cmd.Process.Signal(syscall.SIGTERM) // its defers run; WaitDelay then kills
+	}
 	cmd.WaitDelay = 5 * time.Second
+	cmd.Stdin = bytes.NewReader(in)
 	out, runErr := cmd.Output()
 	var res struct {
 		Tools []string `json:"tools"`
@@ -168,7 +201,7 @@ func (s *Server) postMCPTest(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case ctx.Err() != nil:
-		res.Error = "the test did not finish in 60 seconds"
+		res.Error = "the test did not finish in time"
 	case json.Unmarshal(out, &res) != nil:
 		res.Error = "the test could not run"
 		if runErr != nil {

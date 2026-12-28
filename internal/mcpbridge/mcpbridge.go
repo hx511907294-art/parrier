@@ -69,8 +69,11 @@ type Status struct {
 	Name      string   `json:"name"`
 	Transport string   `json:"transport"`
 	Tools     []string `json:"tools,omitempty"`
-	Error     string   `json:"error,omitempty"`
-	Warnings  []string `json:"warnings,omitempty"`
+	// RemoteTools are the same tools under the server's own names, the ones
+	// allowed_tools matches.
+	RemoteTools []string `json:"-"`
+	Error       string   `json:"error,omitempty"`
+	Warnings    []string `json:"warnings,omitempty"`
 }
 
 // Manager owns the live sessions and the tools discovered from them.
@@ -143,6 +146,7 @@ func Connect(ctx context.Context, servers []launch.MCPServer, o Options) *Manage
 				continue
 			}
 			s.status.Tools = append(s.status.Tools, mt.name)
+			s.status.RemoteTools = append(s.status.RemoteTools, t.Name)
 			m.tools = append(m.tools, mt)
 			m.byTool[mt.name] = s
 		}
@@ -373,6 +377,7 @@ func (m *Manager) Statuses() []Status {
 	for _, s := range m.servers {
 		st := s.status
 		st.Tools = append([]string(nil), st.Tools...)
+		st.RemoteTools = append([]string(nil), st.RemoteTools...)
 		st.Warnings = append([]string(nil), st.Warnings...)
 		out = append(out, st)
 	}

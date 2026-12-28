@@ -116,6 +116,9 @@ func TestConnectListsNamespacedTools(t *testing.T) {
 	if !slices.Equal(stTools, want) {
 		t.Fatalf("status tools = %v, want %v", stTools, want)
 	}
+	if remote := slices.Sorted(slices.Values(st[0].RemoteTools)); !slices.Equal(remote, []string{"list_ranges", "lookup_host"}) {
+		t.Fatalf("remote tools = %v", remote)
+	}
 	if out := call(t, m, "mcp_inv__lookup_host"); out != "10.0.0.1" {
 		t.Fatalf("call = %q", out)
 	}
