@@ -300,3 +300,38 @@ func TestCloseStopsStdioContainer(t *testing.T) {
 		t.Fatalf("stopped = %v", f.stopped)
 	}
 }
+
+func TestListFailureLeavesNoTools(t *testing.T) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "flaky", Version: "1"}, &mcp.ServerOptions{PageSize: 1})
+	addTool(srv, "first", func(context.Context) string { return "1" })
+	addTool(srv, "second", func(context.Context) string { return "2" })
+	lists := 0
+	srv.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method == "tools/list" {
+				if lists++; lists > 1 {
+					return nil, errors.New("page two broke")
+				}
+			}
+			return next(ctx, method, req)
+		}
+	})
+	m := connect(t, []launch.MCPServer{httpServer("flaky")}, Options{Transport: serve(t, map[string]*mcp.Server{"flaky": srv}, nil)})
+	if got := names(t, m.Tools()); len(got) != 0 {
+		t.Fatalf("tools = %v", got)
+	}
+	st := m.Statuses()
+	if len(st) != 1 || st[0].Error == "" || len(st[0].Tools) != 0 || lists != 2 {
+		t.Fatalf("statuses = %+v, lists = %d", st, lists)
+	}
+}
+
+func TestAllowedToolNotOffered(t *testing.T) {
+	s := httpServer("inv")
+	s.AllowedTools = []string{"lookup_host", "no_such_tool"}
+	m := connect(t, []launch.MCPServer{s}, Options{Transport: serve(t, map[string]*mcp.Server{"inv": invServer()}, nil)})
+	w := m.Statuses()[0].Warnings
+	if len(w) != 1 || !strings.Contains(w[0], "no_such_tool") {
+		t.Fatalf("warnings = %v", w)
+	}
+}

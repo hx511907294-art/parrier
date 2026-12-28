@@ -196,6 +196,9 @@ func (s *server) connect(ctx context.Context, t mcp.Transport, timeout time.Dura
 	for _, name := range s.cfg.AllowedTools {
 		allowed[strings.TrimSpace(name)] = true
 	}
+	// Collected locally: a listing that fails partway must leave no tools.
+	var remote []*mcp.Tool
+	matched := map[string]bool{}
 	for t, err := range session.Tools(startCtx, nil) {
 		if err != nil {
 			return startErr(startCtx, timeout, fmt.Errorf("list tools: %w", err))
@@ -203,8 +206,17 @@ func (s *server) connect(ctx context.Context, t mcp.Transport, timeout time.Dura
 		if t == nil || t.Name == "" || (len(allowed) > 0 && !allowed[t.Name]) {
 			continue
 		}
-		s.remote = append(s.remote, t)
+		matched[t.Name] = true
+		remote = append(remote, t)
 	}
+	for _, name := range s.cfg.AllowedTools {
+		name = strings.TrimSpace(name)
+		if !matched[name] {
+			matched[name] = true // warn once per name
+			s.status.Warnings = append(s.status.Warnings, fmt.Sprintf("allowed tool %q is not offered by the server", name))
+		}
+	}
+	s.remote = remote
 	return nil
 }
 
