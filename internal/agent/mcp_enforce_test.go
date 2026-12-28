@@ -49,7 +49,7 @@ func TestFinishRefusedWhileMCPUnused(t *testing.T) {
 		if err == nil {
 			t.Fatalf("finish %d allowed with an unused server", i+1)
 		}
-		for _, want := range []string{"inv", "Asset inventory.", "finish_scan only succeeds once every available MCP server has been called"} {
+		for _, want := range []string{"inv", "Asset inventory.", "Finishing only succeeds once every available MCP server has been called"} {
 			if !strings.Contains(err.Error(), want) {
 				t.Fatalf("refusal lacks %q: %v", want, err)
 			}
@@ -57,6 +57,20 @@ func TestFinishRefusedWhileMCPUnused(t *testing.T) {
 	}
 	if h.lc.Finished() {
 		t.Fatal("refused finish marked the scan finished")
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	var said bool
+	for _, e := range h.events {
+		if e.Type == "agent_message" {
+			if strings.Contains(e.Text, "finish_scan") {
+				t.Fatalf("refusal names finish_scan, wrong for task_done: %q", e.Text)
+			}
+			said = said || strings.HasPrefix(e.Text, "finish refused: MCP server(s) never called: inv")
+		}
+	}
+	if !said {
+		t.Fatalf("no neutral refusal message in %+v", h.events)
 	}
 }
 
@@ -76,10 +90,11 @@ func TestStateBlockMCPLines(t *testing.T) {
 	h := mcpHarness(t,
 		mcpbridge.Usage{Name: "a", Calls: 2, Available: true},
 		mcpbridge.Usage{Name: "b", Available: true},
-		mcpbridge.Usage{Name: "c", Available: false},
+		mcpbridge.Usage{Name: "c", Exited: true},
+		mcpbridge.Usage{Name: "d"},
 	)
 	block := h.lc.StateBlock()
-	for _, want := range []string{"mcp a: 2 call(s)\n", "mcp b: UNUSED\n", "mcp c: exited\n"} {
+	for _, want := range []string{"mcp a: 2 call(s)\n", "mcp b: UNUSED\n", "mcp c: exited\n", "mcp d: unavailable\n"} {
 		if !strings.Contains(block, want) {
 			t.Errorf("missing %q in:\n%s", want, block)
 		}
@@ -159,7 +174,7 @@ func TestTaskDoneRefusedWhileMCPUnused(t *testing.T) {
 		}
 		for i := 0; i < 2; i++ {
 			_, err := h.lc.TaskDone("vuln-0001", "got the flag")
-			if err == nil || !strings.Contains(err.Error(), "inv — Asset inventory.") || !strings.Contains(err.Error(), "finish_scan only succeeds once every available MCP server has been called") {
+			if err == nil || !strings.Contains(err.Error(), "inv — Asset inventory.") || !strings.Contains(err.Error(), "Finishing only succeeds once every available MCP server has been called") {
 				t.Fatalf("task_done %d: %v", i+1, err)
 			}
 		}

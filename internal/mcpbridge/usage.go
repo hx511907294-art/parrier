@@ -15,6 +15,9 @@ type Usage struct {
 	// Available: connected, not exited, and exposing at least one tool. Only an
 	// available server can be required to be called.
 	Available bool
+	// Exited: it connected with tools and then died. An unavailable server that
+	// is not Exited never started, or offered no tool.
+	Exited bool
 }
 
 // Counted wraps an MCP tool so every InvokableRun counts for its server before
@@ -45,6 +48,7 @@ func (m *Manager) Usage() []Usage {
 		out = append(out, Usage{
 			Name: s.cfg.Name, Description: s.cfg.Description, Calls: int(s.calls.Load()),
 			Available: s.status.Error == "" && !s.isDead() && len(s.status.Tools) > 0,
+			Exited:    s.status.Error == "" && s.isDead() && len(s.status.Tools) > 0,
 		})
 	}
 	return out

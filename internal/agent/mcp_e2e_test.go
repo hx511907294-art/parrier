@@ -127,7 +127,7 @@ func TestMCPE2E(t *testing.T) {
 	if script.requestCount() < 6 {
 		t.Fatalf("requests = %d, want 6\n%s", script.requestCount(), out.String())
 	}
-	if !strings.Contains(script.requestJSON(4), "finish_scan only succeeds once every available MCP server has been called") {
+	if !strings.Contains(script.requestJSON(4), "Finishing only succeeds once every available MCP server has been called") {
 		t.Fatal("the early finish_scan was not refused for the unused server")
 	}
 	if !strings.Contains(script.requestJSON(5), "owner=team-blue 10.9.8.7") {

@@ -1600,8 +1600,8 @@ func (l *lifecycle) refuseUnusedMCP(unused []mcpbridge.Usage) error {
 		names[i] = u.Name
 		fmt.Fprintf(&b, "  [ ] %s — %s\n", u.Name, strings.Join(strings.Fields(u.Description), " "))
 	}
-	b.WriteString(`Call at least one tool of each server above (its result can be "nothing relevant") before finish_scan. finish_scan only succeeds once every available MCP server has been called.`)
-	l.emit(events.NewAgentMessage("engine", "finish_scan refused: MCP server(s) never called: "+strings.Join(names, ", ")+"; the operator's stop is seize"))
+	b.WriteString(`Call at least one tool of each server above (its result can be "nothing relevant") before finishing. Finishing only succeeds once every available MCP server has been called.`)
+	l.emit(events.NewAgentMessage("engine", "finish refused: MCP server(s) never called: "+strings.Join(names, ", ")+"; the operator's stop is seize"))
 	return errors.New(b.String())
 }
 
@@ -1855,8 +1855,10 @@ func (l *lifecycle) StateBlock() string {
 	if l.mcpUsage != nil {
 		for _, u := range l.mcpUsage() {
 			switch {
-			case !u.Available:
+			case u.Exited:
 				b.WriteString("mcp " + u.Name + ": exited\n")
+			case !u.Available:
+				b.WriteString("mcp " + u.Name + ": unavailable\n")
 			case u.Calls == 0:
 				b.WriteString("mcp " + u.Name + ": UNUSED\n")
 			default:

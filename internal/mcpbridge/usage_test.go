@@ -74,8 +74,14 @@ func waitUnavailable(t *testing.T, m *Manager) {
 
 func TestUsageMarksExited(t *testing.T) {
 	m, sessions := invManager(t, Options{})
+	if m.Usage()[0].Exited {
+		t.Fatal("a live server is marked exited")
+	}
 	_ = sessions["inv"].Close()
 	waitUnavailable(t, m)
+	if !m.Usage()[0].Exited {
+		t.Fatalf("usage = %+v, want Exited", m.Usage())
+	}
 }
 
 // A server whose allowed_tools leave nothing to call must never block finish.
@@ -83,14 +89,14 @@ func TestUsageZeroToolsUnavailable(t *testing.T) {
 	srv := httpServer("inv")
 	srv.AllowedTools = []string{"not_offered"}
 	m := connect(t, []launch.MCPServer{srv}, Options{Transport: serve(t, map[string]*mcp.Server{"inv": invServer()}, nil)})
-	if u := m.Usage(); len(u) != 1 || u[0].Available {
+	if u := m.Usage(); len(u) != 1 || u[0].Available || u[0].Exited {
 		t.Fatalf("usage = %+v", u)
 	}
 }
 
 func TestUsageFailedServerUnavailable(t *testing.T) {
 	m := connect(t, []launch.MCPServer{httpServer("down")}, Options{Transport: serve(t, nil, nil)})
-	if u := m.Usage(); len(u) != 1 || u[0].Available {
+	if u := m.Usage(); len(u) != 1 || u[0].Available || u[0].Exited {
 		t.Fatalf("usage = %+v", u)
 	}
 }
