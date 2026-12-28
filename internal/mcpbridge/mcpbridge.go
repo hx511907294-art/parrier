@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"os/exec"
 	"regexp"
@@ -531,7 +532,13 @@ func (t *mcpTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ..
 	})
 	switch {
 	case err == nil:
-	case errors.Is(err, mcp.ErrConnectionClosed) || s.isDead():
+	case connectionLost(err) || s.isDead():
+		// The call can fail before the watcher has recorded the death; wait
+		// for it so the stderr tail is complete and later calls see it.
+		select {
+		case <-s.watched:
+		case <-time.After(time.Second):
+		}
 		return s.exitedText(), nil
 	case errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil:
 		return fmt.Sprintf("ERROR: MCP tool %s timed out after %v", t.name, s.timeout), nil
@@ -546,6 +553,12 @@ func (t *mcpTool) InvokableRun(ctx context.Context, argumentsInJSON string, _ ..
 		return "(no output)", nil
 	}
 	return t.bound(text), nil
+}
+
+// connectionLost reports a call that failed because the server's end of the
+// transport is gone.
+func connectionLost(err error) bool {
+	return errors.Is(err, mcp.ErrConnectionClosed) || errors.Is(err, io.ErrClosedPipe) || errors.Is(err, io.EOF)
 }
 
 func formatResult(result *mcp.CallToolResult) string {
