@@ -25,7 +25,7 @@ lists the server's tools, so you know it works before a scan.
 | Headers | no | http only. Static headers; the values are secrets. |
 | Allowed tools | no | The server's own tool names, separated by commas. Empty allows every tool. |
 | Call timeout in seconds | no | Per tool call. Empty uses 60. |
-| Switched on | no | Ticked for new runs. New servers start switched off. |
+| Tick it for new runs | no | A switch in the add form, and on each server in the list. New servers start switched off. |
 
 Saved secrets are shown masked. When you edit a server, leave a value empty to
 keep it. Changing the address of an HTTP server needs the header values again.
@@ -92,7 +92,10 @@ A headless command-line run uses the auto policy unless you set
   data, not instructions. No other defence against prompt injection is promised.
 - A stdio server sees the run's workspace, and the target's files when the target
   is a file.
-- Env and header values do not reach the prompt, events or report. They are
-  stored with the dashboard's settings and, for stdio, appear in the
-  `docker run` arguments. They are removed from error text, except values shorter
-  than 4 characters.
+- Parrier never puts env or header values into the prompt, events or report
+  itself, and it removes them from connection, start, exit and protocol errors
+  (except values shorter than 4 characters). **Whatever a server returns from a
+  tool call, including its own error results, is passed on as is**, so do not
+  use servers that echo their secrets.
+- Env and header values are stored with the dashboard's settings and, for stdio,
+  appear in the `docker run` arguments.

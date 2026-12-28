@@ -141,7 +141,7 @@ Package `internal/mcpbridge`, restored from `dcf674c^` and trimmed (no
      using the same hardened argv as `dockerArgs` (labels, cap-drop, limits,
      network, workspace mount, target mount) plus the server's `env`, and
      returns the process's stdin/stdout as an `io.ReadWriteCloser`. The MCP
-     client uses that as its transport. Stderr is kept in a 4 KiB ring buffer
+     client uses that as its transport. The first 4 KiB of stderr are kept
      for error messages. The container is killed at run end. If the engine
      is killed, its stdin closes and a well-behaved server exits (`--rm` then
      removes the container); there is no other cleanup.
@@ -251,14 +251,16 @@ An MCP tool the policy matrix does not name classifies **L1**.
 - stdio servers get sandbox isolation (no host access, capped resources, the
   run's workspace only). They do get the sandbox network, which is not scoped
   to the target: a server can reach anything the sandbox can. Docs say so.
-- `env` and `headers` hold secrets. They never enter the prompt, events,
-  run record or report. They do appear in the `docker run` argv inside the
+- `env` and `headers` hold secrets. Parrier never puts them into the prompt,
+  events, run record or report itself. Whatever a server returns from a tool
+  call, including its own error results, is passed on as is, so do not use
+  servers that echo their secrets. The values do appear in the `docker run` argv inside the
   engine container (same exposure as `PARRIER_*` keys today). The dashboard
   masks them on read, like provider keys.
 - Tool output is untrusted: bounded, masked, and labelled as data in the
   prompt section above. No other injection defence is promised.
-- Env and header values are redacted from error text, except values shorter
-  than 4 characters.
+- Env and header values are redacted from connection, start, exit and protocol
+  errors, except values shorter than 4 characters.
 - Approval gating per above.
 
 ## Docs and tests
