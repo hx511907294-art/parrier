@@ -7,6 +7,8 @@ package sandbox
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -342,7 +344,10 @@ func (e *Executor) runSlug() string {
 		slug = "run"
 	}
 	if len(slug) > 32 {
-		slug = slug[:32]
+		// Keep a hash of the full ID: same-target runs differ only at the end,
+		// and must not share container names.
+		sum := sha256.Sum256([]byte(e.runID))
+		slug = slug[:25] + "-" + hex.EncodeToString(sum[:3])
 	}
 	return slug
 }
