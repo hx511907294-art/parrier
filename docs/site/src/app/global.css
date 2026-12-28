@@ -8,7 +8,8 @@
  * In light mode red text is darkened to #C2301F so it passes 4.5:1; filled
  * buttons keep #FF4B3E with near-black text in both themes.
  */
-@theme {
+/* static: the callout colours are only read from inline styles, so Tailwind would drop them. */
+@theme static {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --font-display: 'Inter Tight Variable', 'Inter Variable', ui-sans-serif, sans-serif;
@@ -83,6 +84,9 @@ h1, h2, h3, h4, .wordmark { font-family: var(--font-display); letter-spacing: -0
 .mark-on-light { display: none; }
 html:not(.dark) .mark-on-light { display: block; }
 html:not(.dark) .mark-on-dark { display: none; }
+
+/* Keep long code lines clear of the copy button. */
+figure.shiki > [style*='--padding-right'] { margin-inline-end: 2.75rem; }
 
 /* Doc pages. */
 .prose a:not([data-card]) {
@@ -167,36 +171,58 @@ html:not(.dark) .mark-on-dark { display: none; }
 .prose .file-tree code { padding: 0; border: 0; background: none; font-size: inherit; }
 
 /* Home page. */
-.home { width: 100%; max-width: 68rem; margin-inline: auto; padding: 0 1.25rem; }
-.home section { margin-block: 4.5rem; }
-.eyebrow {
-  margin-bottom: 1rem;
-  font: 600 0.75rem/1 var(--font-mono);
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--color-fd-primary);
-}
-.home-hero { max-width: 46rem; margin-top: clamp(3rem, 9vw, 6.5rem) !important; }
-.home-hero h1 {
-  font-size: clamp(2.4rem, 5.6vw, 4rem);
+.home { width: 100%; max-width: 74rem; margin-inline: auto; padding: 0 1.25rem; overflow-x: clip; }
+.home section { margin-block: clamp(4rem, 9vw, 7rem); }
+.home h2 {
+  font-size: clamp(1.7rem, 3.2vw, 2.4rem);
   font-weight: 700;
-  line-height: 1.06;
-  letter-spacing: -0.028em;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.home p { text-wrap: pretty; }
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 2rem;
+  margin-top: clamp(1.5rem, 4vw, 3rem) !important;
+}
+.home-hero h1 {
+  font-size: clamp(2.4rem, 5vw, 4.1rem);
+  font-weight: 750;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
   text-wrap: balance;
 }
 .home-hero .lede {
-  max-width: 38rem;
-  margin-top: 1.4rem;
-  font-size: clamp(1.05rem, 1.8vw, 1.2rem);
+  max-width: 34rem;
+  margin-top: 1.5rem;
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
   line-height: 1.6;
   color: var(--color-fd-muted-foreground);
-  text-wrap: pretty;
 }
 .home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+
+/* She sits in front of the logo's parry stroke. */
+.home-mascot { position: relative; isolation: isolate; }
+.home-mascot img { display: block; width: 100%; max-width: 33rem; height: auto; margin-inline: auto; }
+.home-mascot .slash {
+  position: absolute;
+  z-index: -1;
+  inset: 26% auto auto -14%;
+  width: 117%;
+  height: 46%;
+  color: var(--color-strike);
+  clip-path: inset(-5% 0 -5% 0);
+  animation: parry 700ms cubic-bezier(0.2, 0.8, 0.2, 1) 150ms backwards;
+}
+@keyframes parry { from { clip-path: inset(-5% 100% -5% 0); } }
+
 .btn {
   display: inline-flex;
   align-items: center;
-  padding: 0.65rem 1.15rem;
+  padding: 0.7rem 1.25rem;
   border: 1px solid var(--color-fd-border);
   border-radius: 0.6rem;
   font-weight: 600;
@@ -206,9 +232,12 @@ html:not(.dark) .mark-on-dark { display: none; }
 .btn-primary { border-color: var(--color-strike); background: var(--color-strike); color: #0d0d0d; }
 .btn-primary:hover { background: #ff6b60; border-color: #ff6b60; }
 
-.home-install { max-width: 46rem; margin-top: 3rem !important; }
-.home-install .note { margin-block: 0.9rem 1.25rem; font-size: 0.925rem; color: var(--color-fd-muted-foreground); }
-.home-install :is(.note, .lede) code {
+.home-install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1.5rem 3.5rem; }
+.home-install > * { min-width: 0; }
+.home-install figure { margin-block: 0; }
+.home-install p { line-height: 1.6; color: var(--color-fd-muted-foreground); }
+.home-install h2 + p { margin-top: 0.9rem; }
+.home-install p code {
   padding: 0.1em 0.35em;
   border-radius: 0.3rem;
   background: var(--color-fd-muted);
@@ -216,71 +245,38 @@ html:not(.dark) .mark-on-dark { display: none; }
   color: var(--color-fd-foreground);
 }
 
-/* Terminal frame for the console screenshot; the console is dark in both themes. */
-.home-shot {
-  margin-block: 4rem;
-  overflow: hidden;
-  border: 1px solid var(--color-fd-border);
-  border-radius: 0.8rem;
-  background: #0b0b0b;
-  box-shadow: 0 30px 80px -40px rgb(0 0 0 / 0.45);
-}
-.dark .home-shot { border-color: #2a2825; box-shadow: 0 30px 80px -40px color-mix(in srgb, var(--color-strike) 35%, transparent); }
-.home-shot .bar {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  padding: 0.6rem 0.85rem;
-  border-bottom: 1px solid #24221f;
-  font: 500 0.75rem/1 var(--font-mono);
-  color: #a29d94;
-}
-.home-shot .bar span:not(.label) { width: 0.65rem; height: 0.65rem; border-radius: 50%; background: #34312d; }
-.home-shot .bar .label { margin-inline-start: 0.6rem; }
-/* The source screenshot carries a strip of terminal tabs on top. */
-.home-shot img { display: block; width: 100%; height: auto; margin-top: -3px; }
+/* Copy beside a screenshot; .flip swaps the sides. */
+.home-show { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: center; gap: 1.75rem 3.5rem; }
+.home-show.flip { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.home-show.flip .copy { order: 1; }
+.home-show p { margin-block: 1rem 1.25rem; line-height: 1.65; color: var(--color-fd-muted-foreground); }
+.home-show a { font-weight: 600; color: var(--color-fd-primary); text-decoration: underline; text-underline-offset: 0.25em; text-decoration-thickness: 1px; }
+.home-show a:hover { text-decoration-thickness: 2px; }
+.home-show img { width: 100%; height: auto; border: 1px solid var(--color-fd-border); border-radius: 0.7rem; }
 
-.feature-grid {
+.home-more { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 1.5rem 3.5rem; }
+.home-more dl > div {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-  gap: 1px;
-  overflow: hidden;
-  border: 1px solid var(--color-fd-border);
-  border-radius: 0.8rem;
-  background: var(--color-fd-border);
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding-block: 1.1rem;
+  border-top: 1px solid var(--color-fd-border);
 }
-.feature-grid li { padding: 1.4rem 1.4rem 1.6rem; background: var(--color-fd-card); }
-.feature-grid h3 { font-size: 1.05rem; font-weight: 650; }
-.feature-grid h3::before {
-  content: '';
-  display: block;
-  width: 1.25rem;
-  height: 2px;
-  margin-bottom: 0.9rem;
-  background: var(--color-strike);
-}
-.feature-grid p { margin-top: 0.45rem; font-size: 0.925rem; line-height: 1.55; color: var(--color-fd-muted-foreground); }
+.home-more dl > div:last-child { border-bottom: 1px solid var(--color-fd-border); }
+.home-more dt { font-weight: 650; }
+.home-more dd { line-height: 1.55; color: var(--color-fd-muted-foreground); }
 
-.next-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 0.75rem; }
-.next-grid a {
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-  height: 100%;
-  padding: 1rem 1.15rem;
-  border: 1px solid var(--color-fd-border);
-  border-radius: 0.7rem;
-  transition: border-color 150ms, background-color 150ms;
-}
-.next-grid a:hover { border-color: color-mix(in srgb, var(--color-strike) 60%, var(--color-fd-border)); background: var(--color-fd-card); }
-.next-grid .title { font-weight: 600; }
-.next-grid .title span { color: var(--color-fd-primary); }
-.next-grid .text { font-size: 0.9rem; color: var(--color-fd-muted-foreground); }
+.home-next ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.75rem 2.5rem; margin-top: 1.75rem; }
+.home-next a { display: flex; flex-direction: column; gap: 0.25rem; }
+.home-next .title { font-size: 1.1rem; font-weight: 650; }
+.home-next a:hover .title { color: var(--color-fd-primary); text-decoration: underline; text-underline-offset: 0.25em; }
+.home-next .text { font-size: 0.95rem; color: var(--color-fd-muted-foreground); }
 
 .home-footer {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 1rem;
+  gap: 0.5rem 1rem;
   margin-block: 5rem 2.5rem;
   padding-top: 1.5rem;
   border-top: 1px solid var(--color-fd-border);
@@ -289,6 +285,15 @@ html:not(.dark) .mark-on-dark { display: none; }
 }
 .home-footer a:hover { color: var(--color-fd-foreground); }
 
+@media (max-width: 56rem) {
+  .home-hero, .home-install, .home-show, .home-show.flip, .home-more { grid-template-columns: minmax(0, 1fr); }
+  .home-show.flip .copy { order: 0; }
+  .home-mascot img { max-width: 24rem; }
+}
+@media (max-width: 34rem) {
+  .home-more dl > div { grid-template-columns: minmax(0, 1fr); }
+}
 @media (prefers-reduced-motion: reduce) {
-  .btn, .next-grid a { transition: none; }
+  .btn { transition: none; }
+  .home-mascot .slash { animation: none; }
 }

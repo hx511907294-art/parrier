@@ -81,7 +81,7 @@ for (const page of pages) {
 // Brand images live once in the repo's assets/ folder (the README uses them too).
 const brandRoot = resolve(here, '../public/brand');
 await mkdir(brandRoot, { recursive: true });
-for (const name of ['logo.png', 'home.png']) {
+for (const name of ['logo.png', 'home.png', 'dashboard-run.png', 'dashboard-mcp.png']) {
 	await copyFile(resolve(here, '../../../assets', name), resolve(brandRoot, name));
 	console.log(`copied assets/${name} -> public/brand/${name}`);
 }

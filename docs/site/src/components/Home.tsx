@@ -16,11 +16,7 @@ const INSTALL = [
   { os: 'Windows', command: `irm ${SITE}/install | iex` },
 ];
 
-const FEATURES = [
-  {
-    title: 'Proof before report',
-    text: 'Suspicions stay leads until a worker reproduces them. Medium severity and above also need proven impact, and every finding carries its request, result and a replay path.',
-  },
+const MORE = [
   {
     title: 'Web, API and host',
     text: 'Crawling, recon, injection and auth probes, and identity replay across roles and tenants to catch broken access control.',
@@ -30,16 +26,8 @@ const FEATURES = [
     text: 'APK analysis, Frida hooks, SSL unpinning and traffic capture through Caido, on a rooted device or emulator.',
   },
   {
-    title: 'MCP servers',
-    text: 'Connect your own tools, such as an asset inventory, an issue tracker or a private scanner. The agents are required to use them.',
-  },
-  {
     title: 'Any model',
     text: 'Thirteen provider presets, a live model list per key, a different model per agent role and a spend cap per scan.',
-  },
-  {
-    title: 'Dashboard and console',
-    text: 'A web dashboard for several scans at once and a terminal console. Both drive the same engine.',
   },
   {
     title: 'Approvals',
@@ -60,79 +48,146 @@ const NEXT = [
   { title: 'Scope and safety', text: 'Bans, exemptions and what stays in bounds.', href: '/guides/safety/' },
 ];
 
+/** The logo's parry stroke, on its own. */
+function Slash({ className }: { className: string }) {
+  return (
+    <svg className={className} viewBox="1 22 62 26" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="currentColor" d="M63 22C44 36 24 45 1 48l7-6c20-4 38-11 55-20z" />
+    </svg>
+  );
+}
+
 export function Home() {
   return (
     <HomeLayout {...baseOptions()} links={[{ text: 'Docs', url: '/start/quick-start/', active: 'none' }]}>
       <main className="home">
         <section className="home-hero">
-          <p className="eyebrow">Black-box AI pentesting · alpha</p>
-          {/* A non-breaking hyphen keeps "black-box" on one line. */}
-          <h1>{PITCH.replace('black-box', 'black\u2011box')}</h1>
-          <p className="lede">
-            A lead agent plans the engagement and hands the testing to workers, each in a disposable Docker
-            sandbox. Web apps, APIs, hosts and Android, tested from the outside, with nothing reported until it
-            is reproduced.
-          </p>
-          <div className="home-actions">
-            <Link href="/start/quick-start/" className="btn btn-primary">Quick start</Link>
-            <Link href="/start/how-it-works/" className="btn">How it works</Link>
+          <div className="home-pitch">
+            {/* A non-breaking hyphen keeps "black-box" on one line. */}
+            <h1>{PITCH.replace('black-box', 'black\u2011box')}</h1>
+            <p className="lede">
+              Give it a target. A lead agent plans the attack, workers carry it out from disposable Docker
+              sandboxes, and a hunch stays a hunch until someone reproduces it.
+            </p>
+            <div className="home-actions">
+              <Link href="/start/quick-start/" className="btn btn-primary">Quick start</Link>
+              <Link href="/start/how-it-works/" className="btn">How it works</Link>
+            </div>
+          </div>
+          <div className="home-mascot">
+            <Slash className="slash" />
+            <img
+              src="/mascot.webp"
+              width={1100}
+              height={1380}
+              fetchPriority="high"
+              alt="Parrier's mascot, a white-shark girl in a fencing jacket, sitting cross-legged with her chin on one hand and a foil in the other."
+            />
           </div>
         </section>
 
         <section className="home-install" aria-labelledby="install">
-          <h2 id="install" className="eyebrow">Install</h2>
-          <CodeBlockTabs defaultValue={INSTALL[0].os}>
-            <CodeBlockTabsList>
-              {INSTALL.map(({ os }) => (
-                <CodeBlockTabsTrigger key={os} value={os}>{os}</CodeBlockTabsTrigger>
+          <div>
+            <h2 id="install">Install it</h2>
+            <p>
+              Needs Docker with Compose v2; nothing else lands on your machine. Then run <code>parrier web</code>{' '}
+              for the dashboard, or <code>parrier chat</code> for the terminal.
+            </p>
+          </div>
+          <div>
+            <CodeBlockTabs defaultValue={INSTALL[0].os}>
+              <CodeBlockTabsList>
+                {INSTALL.map(({ os }) => (
+                  <CodeBlockTabsTrigger key={os} value={os}>{os}</CodeBlockTabsTrigger>
+                ))}
+              </CodeBlockTabsList>
+              {INSTALL.map(({ os, command }) => (
+                <CodeBlockTab key={os} value={os}>
+                  <CodeBlock>
+                    <Pre><code><span className="line">{command}</span></code></Pre>
+                  </CodeBlock>
+                </CodeBlockTab>
               ))}
-            </CodeBlockTabsList>
-            {INSTALL.map(({ os, command }) => (
-              <CodeBlockTab key={os} value={os}>
-                <CodeBlock>
-                  <Pre><code><span className="line">{command}</span></code></Pre>
-                </CodeBlock>
-              </CodeBlockTab>
-            ))}
-          </CodeBlockTabs>
-          <p className="note">
-            Needs Docker with Compose v2; nothing else lands on your machine. Then run <code>parrier chat</code>,
-            type <code>/model</code> and paste a key.
-          </p>
-          <Callout type="warn" title="Only test what you are allowed to">
-            Parrier sends real attack traffic. Use it only on targets you own or are authorized in writing to test.
-          </Callout>
+            </CodeBlockTabs>
+            <Callout type="warn" title="Only test what you are allowed to">
+              Parrier sends real attack traffic. Use it only on targets you own or are authorized in writing to test.
+            </Callout>
+          </div>
         </section>
 
-        <figure className="home-shot">
-          <div className="bar" aria-hidden="true"><span /><span /><span /><span className="label">parrier chat</span></div>
+        <section className="home-show" aria-labelledby="proof">
+          <div className="copy">
+            <h2 id="proof">No proof, no finding</h2>
+            <p>
+              Suspicions stay leads until a worker reproduces them. Medium severity and above also need proven
+              impact. What reaches the report comes with its request, its result and a way to replay it.
+            </p>
+            <Link href="/start/how-it-works/">How findings are confirmed</Link>
+          </div>
+          <img
+            src="/brand/dashboard-run.png"
+            width={1440}
+            height={900}
+            loading="lazy"
+            alt="A scan in the dashboard: the agents on the left, and their conversation with two confirmed findings."
+          />
+        </section>
+
+        <section className="home-show flip" aria-labelledby="tools">
+          <div className="copy">
+            <h2 id="tools">Your tools, and they get used</h2>
+            <p>
+              Connect an asset inventory, an issue tracker or a private scanner over MCP and say what it is for.
+              The agents can't finish a scan while a connected server sits untouched.
+            </p>
+            <Link href="/guides/mcp-servers/">Connect an MCP server</Link>
+          </div>
+          <img
+            src="/brand/dashboard-mcp.png"
+            width={1440}
+            height={900}
+            loading="lazy"
+            alt="MCP servers in the dashboard settings: an inventory, an issue tracker and a reversing helper."
+          />
+        </section>
+
+        <section className="home-show" aria-labelledby="terminal">
+          <div className="copy">
+            <h2 id="terminal">Happy in a terminal, too</h2>
+            <p>
+              The console drives the same engine. Paste a target, watch the agents work, and steer, pause or stop
+              any one of them mid-scan.
+            </p>
+            <Link href="/guides/console/">Console commands and keys</Link>
+          </div>
           <img
             src="/brand/home.png"
             width={1600}
             height={840}
-            alt="The Parrier console on launch: a target box, the model and budget line, and the run history."
+            loading="lazy"
+            alt="The Parrier console on launch: a target box with the model and budget line under it."
           />
-        </figure>
-
-        <section aria-labelledby="features">
-          <h2 id="features" className="eyebrow">What it does</h2>
-          <ul className="feature-grid">
-            {FEATURES.map(({ title, text }) => (
-              <li key={title}>
-                <h3>{title}</h3>
-                <p>{text}</p>
-              </li>
-            ))}
-          </ul>
         </section>
 
-        <section aria-labelledby="next">
-          <h2 id="next" className="eyebrow">Read next</h2>
-          <ul className="next-grid">
+        <section className="home-more" aria-labelledby="more">
+          <h2 id="more">The rest of the kit</h2>
+          <dl>
+            {MORE.map(({ title, text }) => (
+              <div key={title}>
+                <dt>{title}</dt>
+                <dd>{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+
+        <section className="home-next" aria-labelledby="next">
+          <h2 id="next">Where to go from here</h2>
+          <ul>
             {NEXT.map(({ title, text, href }) => (
               <li key={href}>
                 <Link href={href}>
-                  <span className="title">{title} <span aria-hidden="true">→</span></span>
+                  <span className="title">{title}</span>
                   <span className="text">{text}</span>
                 </Link>
               </li>
@@ -141,7 +196,7 @@ export function Home() {
         </section>
 
         <footer className="home-footer">
-          <span>Parrier · PolyForm Noncommercial</span>
+          <span>Parrier, under PolyForm Noncommercial. Screenshots use made-up targets.</span>
           <a href={REPO}>GitHub</a>
         </footer>
       </main>
