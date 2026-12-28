@@ -29,7 +29,12 @@ func maskValues(m map[string]string) map[string]string {
 	}
 	out := make(map[string]string, len(m))
 	for k, v := range m {
-		out[k] = launch.MaskKey(v)
+		// Stricter than launch.MaskKey: an MCP value can be a short token, and
+		// first 3 + last 4 would show most of it.
+		out[k] = "…"
+		if r := []rune(v); len(r) >= 16 {
+			out[k] += string(r[len(r)-2:])
+		}
 	}
 	return out
 }

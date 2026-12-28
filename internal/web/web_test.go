@@ -139,6 +139,7 @@ func newBench(t *testing.T, maxRuns int) *bench {
 		t.Fatal(err)
 	}
 	b.s.models = func(context.Context, string, string, llm.Protocol) ([]string, error) { return []string{"m", "m2"}, nil }
+	b.s.removeContainer = func(string) {} // hermetic: never the host's docker
 	t.Cleanup(func() {
 		b.s.runs.mu.Lock()
 		kids := b.s.runs.children

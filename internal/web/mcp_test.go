@@ -77,8 +77,12 @@ func TestMCPSettingsCRUD(t *testing.T) {
 		MCP []launch.MCPServer `json:"mcp_servers"`
 	}
 	_ = json.Unmarshal([]byte(body), &view)
-	if len(view.MCP) != 1 || view.MCP[0].Env["TOKEN"] != launch.MaskKey("secret-token") {
+	if len(view.MCP) != 1 || view.MCP[0].Env["TOKEN"] != "…" {
 		t.Errorf("mcp_servers = %+v", view.MCP)
+	}
+	// A short secret shows nothing; a long one only its last 2 characters.
+	if got := maskValues(map[string]string{"a": "0123456789abcdef", "b": "0123456789abcde"}); got["a"] != "…ef" || got["b"] != "…" {
+		t.Errorf("maskValues = %v", got)
 	}
 
 	// An empty value keeps the secret, a missing key is removed.
