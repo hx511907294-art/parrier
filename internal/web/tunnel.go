@@ -4,7 +4,6 @@ import (
 	"bufio"
 	"errors"
 	"net"
-	"net/mail"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +17,6 @@ import (
 type Remote struct {
 	AllowedHosts []string `json:"allowed_hosts"`
 	Mode         string   `json:"mode"` // "", quick or named: the tunnel to keep open
-	AllowedMail  string   `json:"allowed_mail"`
 	Token        string   `json:"token"`
 	Hostname     string   `json:"hostname"`
 }
@@ -38,13 +36,9 @@ func (r *Remote) normalize() error {
 	}
 	r.AllowedHosts = hosts
 	r.Hostname = strings.ToLower(strings.TrimSpace(r.Hostname))
-	r.Token, r.AllowedMail = strings.TrimSpace(r.Token), strings.TrimSpace(r.AllowedMail)
+	r.Token = strings.TrimSpace(r.Token)
 	switch r.Mode {
-	case "":
-	case "quick":
-		if a, err := mail.ParseAddress(r.AllowedMail); r.AllowedMail != "" && (err != nil || a.Address != r.AllowedMail) {
-			return errors.New("that email address is not valid")
-		}
+	case "", "quick":
 	case "named":
 		if r.Token == "" || !hostName.MatchString(r.Hostname) {
 			return errors.New("a named tunnel needs its token and its public host name")
@@ -113,9 +107,6 @@ func (t *tunnel) start(r Remote) error {
 		status.URL = "https://" + r.Hostname
 	} else {
 		args = append(args, "--url", t.origin)
-		if r.AllowedMail != "" {
-			args = append(args, "--allowed-mail", r.AllowedMail)
-		}
 	}
 	cmd := exec.Command(t.bin, args...)
 	cmd.Env = env

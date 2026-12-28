@@ -623,7 +623,7 @@ func TestTunnel(t *testing.T) {
 		t.Fatalf("tunnel = %+v, want %s", s, state)
 		return s
 	}
-	if err := tn.start(Remote{Mode: "quick", AllowedMail: "a@example.com"}); err != nil {
+	if err := tn.start(Remote{Mode: "quick"}); err != nil {
 		t.Fatal(err)
 	}
 	if s := wait("on"); s.URL != "https://calm-fin.trycloudflare.com" || tn.host() != "calm-fin.trycloudflare.com" {

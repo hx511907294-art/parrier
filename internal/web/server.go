@@ -979,7 +979,7 @@ func (s *Server) putRemote(w http.ResponseWriter, r *http.Request) {
 		err = writeJSON(s.tunnel.path(), in)
 	}
 	if err == nil {
-		same := in.Mode == old.Mode && in.AllowedMail == old.AllowedMail && in.Token == old.Token && in.Hostname == old.Hostname
+		same := in.Mode == old.Mode && in.Token == old.Token && in.Hostname == old.Hostname
 		switch state := s.tunnel.current().State; {
 		case in.Mode == "":
 			s.tunnel.stop()

@@ -162,16 +162,6 @@ export function RemoteAccess({ settings, reload }: TabProps) {
             { value: "named", label: "Your domain", hint: "Needs a Cloudflare account and a fixed address" },
           ]}
         />
-        {form.mode === "quick" && (
-          <Input
-            label="Allowed email"
-            type="email"
-            className="max-w-md"
-            value={form.allowed_mail}
-            onChange={(e) => set({ allowed_mail: e.target.value })}
-            hint="Recommended. Cloudflare then asks for a code sent to this email before the login page."
-          />
-        )}
         {form.mode === "named" && (
           <div className="grid gap-5 sm:grid-cols-2">
             <Secret label="Tunnel token" hint="From the tunnel's page in Cloudflare." value={form.token} onChange={(token) => set({ token })} />

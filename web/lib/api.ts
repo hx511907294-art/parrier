@@ -34,7 +34,7 @@ export type Notify = {
   discord: string; slack: string; telegram_token: string; telegram_chat: string;
   kinds: string[]; min_severity: string; details: boolean;
 };
-export type Remote = { allowed_hosts: string[]; mode: string; allowed_mail: string; token: string; hostname: string };
+export type Remote = { allowed_hosts: string[]; mode: string; token: string; hostname: string };
 export type Engine = {
   target_allow?: string; target_bans?: string; max_turns?: number; max_agents?: number; sandbox_image?: string;
   reasoning_effort?: string; posture: string; privacy: boolean;
