@@ -58,6 +58,10 @@ type Server struct {
 	store   launch.Store
 	models  func(ctx context.Context, base, key string, p llm.Protocol) ([]string, error)
 	handler http.Handler
+	// MCP Test button: how long a probe may take, and how its container is
+	// removed when it could not do that itself. Test seams.
+	probeTimeout    time.Duration
+	removeContainer func(name string)
 
 	settingsMu sync.Mutex // one read-modify-write of a settings file at a time
 	proxyMu    sync.Mutex // separate: a proxy test can take a minute
@@ -67,7 +71,8 @@ type Server struct {
 
 // New prepares a dashboard. Nothing runs until Run.
 func New(o Options) (*Server, error) {
-	s := &Server{opts: o, auth: newAuth(o.StateDir), notify: newNotifier(o.StateDir), store: launch.Store{Path: o.ProvidersPath}, models: llm.ListModels}
+	s := &Server{opts: o, auth: newAuth(o.StateDir), notify: newNotifier(o.StateDir), store: launch.Store{Path: o.ProvidersPath}, models: llm.ListModels,
+		probeTimeout: mcpProbeTimeout, removeContainer: removeDockerContainer}
 	s.tunnel = &tunnel{dir: o.StateDir, bin: o.CloudflaredBin, origin: o.Origin}
 	s.runs = &manager{runsDir: o.RunsDir, targetsDir: o.TargetsDir, stateDir: o.StateDir, proxyPath: o.ProxyPath, engineBin: o.EngineBin,
 		max: max(o.MaxRuns, 1), store: s.store, note: s.notify.event,
@@ -133,6 +138,11 @@ func (s *Server) routes() http.Handler {
 	private.HandleFunc("DELETE /api/settings/providers/{id}", s.deleteProvider)
 	private.HandleFunc("POST /api/settings/providers/{id}/models", s.postModels)
 	private.HandleFunc("POST /api/settings/models", s.postListModels)
+	private.HandleFunc("POST /api/settings/mcp", s.postMCP)
+	private.HandleFunc("PUT /api/settings/mcp/{name}", s.putMCP)
+	private.HandleFunc("DELETE /api/settings/mcp/{name}", s.deleteMCP)
+	private.HandleFunc("PUT /api/settings/mcp/{name}/enabled", s.putMCPEnabled)
+	private.HandleFunc("POST /api/settings/mcp/{name}/test", s.postMCPTest)
 	private.HandleFunc("POST /api/settings/proxies", s.postProxies)
 	private.HandleFunc("DELETE /api/settings/proxies/{id}", s.deleteProxy)
 	private.HandleFunc("PUT /api/settings/proxies/mode", s.putProxyMode)
@@ -631,7 +641,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		"proxies": proxies, "proxy_mode": pool.Mode(), "proxy_error": proxyError,
 		"notify": n, "notify_errors": failures,
 		"remote": remote, "tunnel": s.tunnel.current(),
-		"apps": s.runs.apps(),
+		"apps": s.runs.apps(), "mcp_servers": mcpViews(f.MCPServers),
 	})
 }
 

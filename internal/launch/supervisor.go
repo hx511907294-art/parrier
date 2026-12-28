@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,6 +282,9 @@ type RunConfig struct {
 	// StopWhenDone ends the run when the agent accomplishes Instruction. Only
 	// meaningful with a non-empty Instruction.
 	StopWhenDone bool
+	// MCP is the run's MCP server selection: nil is the enabled servers,
+	// empty is none, otherwise exactly these names.
+	MCP []string
 }
 
 // ExitResult is delivered once when the child exits.
@@ -649,6 +653,11 @@ func setEnvValue(env []string, key, val string) []string {
 	return append(out, prefix+val)
 }
 
+// unsetEnv drops every inherited value for key.
+func unsetEnv(env []string, key string) []string {
+	return slices.DeleteFunc(env, func(e string) bool { return strings.HasPrefix(e, key+"=") })
+}
+
 // Env is the selected provider profile, forwarded exactly as documented. The
 // key never reaches argv or any log line.
 func (s *Supervisor) Env() []string {
@@ -677,6 +686,14 @@ func (s *Supervisor) Env() []string {
 	// exists (the TUI already folds that into the flag).
 	if s.cfg.StopWhenDone && strings.TrimSpace(s.cfg.Instruction) != "" {
 		env = setEnvValue(env, "PARRIER_STOP_WHEN_DONE", "1")
+	}
+	switch {
+	case s.cfg.MCP == nil:
+		env = unsetEnv(env, "PARRIER_MCP")
+	case len(s.cfg.MCP) == 0:
+		env = setEnvValue(env, "PARRIER_MCP", "none")
+	default:
+		env = setEnvValue(env, "PARRIER_MCP", strings.Join(s.cfg.MCP, ","))
 	}
 	add("PARRIER_INSTRUCTION", strings.TrimSpace(s.cfg.Instruction))
 	add("PARRIER_API_KEY", s.cfg.APIKey)

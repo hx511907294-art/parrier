@@ -141,6 +141,11 @@ type Event struct {
 
 	// run_finished
 	Totals *Totals `json:"totals,omitempty"`
+
+	// mcp_server (Name is the server)
+	Transport string `json:"transport,omitempty"`
+	ToolCount *int   `json:"tool_count,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Totals is the run-wide summary carried by run_finished.
@@ -246,6 +251,12 @@ func NewToolCall(agent, tool string, args map[string]any) *Event {
 // NewToolResult builds tool_result.
 func NewToolResult(tool, callID string, ok bool, summary string) *Event {
 	return &Event{Type: "tool_result", Tool: tool, CallID: callID, OK: boolp(ok), Summary: summary}
+}
+
+// NewMCPServer builds mcp_server: one per selected MCP server at run start.
+// errText is set when the server did not come up.
+func NewMCPServer(name, transport string, toolCount int, errText string) *Event {
+	return &Event{Type: "mcp_server", Name: name, Transport: transport, ToolCount: &toolCount, Error: errText}
 }
 
 // By names the agent an event belongs to.

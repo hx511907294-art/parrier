@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"parrier/internal/mcpbridge"
 )
 
 // Risk is a control-plane action class. The model proposes a tool call; the
@@ -207,6 +209,10 @@ func (m *PolicyMatrix) Classify(toolName, argsJSON string) Risk {
 	base, ok := m.toolRisk[toolName]
 	if !ok {
 		base = RiskL0
+		// Operator-connected tools can do anything; unlisted ones need approval.
+		if mcpbridge.IsMCPTool(toolName) {
+			base = RiskL1
+		}
 	}
 	if base == RiskForbidden {
 		return RiskForbidden

@@ -33,6 +33,9 @@ type Launch struct {
 	Provider     string                           `json:"provider"`        // "" = the PARRIER_* environment
 	Model        string                           `json:"model,omitempty"` // instead of the provider's own
 	Roles        map[string]launch.RoleAssignment `json:"roles,omitempty"`
+	// MCP is the run's MCP servers: nil (absent or null) is the enabled ones,
+	// empty is none. Saved with the run, so a resume keeps the selection.
+	MCP []string `json:"mcp"`
 }
 
 func (l *Launch) validate() error {
@@ -47,6 +50,8 @@ func (l *Launch) validate() error {
 		return errors.New("budget and turns cannot be negative")
 	case len(l.Instruction) > 200_000:
 		return errors.New("the instruction is longer than 200000 characters")
+	case slices.ContainsFunc(l.MCP, func(n string) bool { return strings.Contains(n, ",") }):
+		return errors.New("an MCP server name cannot contain a comma")
 	}
 	return nil
 }
@@ -192,7 +197,7 @@ func (m *manager) config(name string, l Launch, resume bool) (launch.RunConfig, 
 		Posture: l.Posture, Privacy: l.Privacy, Engine: f.EngineSettings, ScanMode: l.ScanMode,
 		AndroidDevice: os.Getenv("PARRIER_ANDROID_DEVICE"), Auto: l.Auto, CoverageProfile: l.Coverage,
 		StopWhenDone: l.StopWhenDone && strings.TrimSpace(l.Instruction) != "",
-		BinPath:      m.engineBin, Resume: resume,
+		BinPath:      m.engineBin, Resume: resume, MCP: l.MCP,
 	}
 	if cfg.MaxTurns == 0 {
 		cfg.MaxTurns = f.MaxTurns

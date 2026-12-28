@@ -17,6 +17,7 @@ import (
 	"parrier/internal/config"
 	"parrier/internal/events"
 	"parrier/internal/llm"
+	"parrier/internal/mcpbridge"
 	"parrier/internal/policy"
 	"parrier/internal/privacy"
 	"parrier/internal/proxy"
@@ -48,6 +49,7 @@ type workerFactoryDeps struct {
 	ctrl           *events.Controller
 	leadModel      model.BaseModel[*schema.Message]
 	privacy        *privacy.Vault
+	mcp            *mcpbridge.Manager // nil: no MCP servers
 	stateDir       string
 	policy         *PolicyMatrix
 	identities     *tools.IdentityStore
@@ -231,6 +233,7 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			return nil, fmt.Errorf("worker lifecycle tools failed: %w", err)
 		}
 		rawTools = append(rawTools, lcTools...)
+		rawTools = append(rawTools, deps.mcp.Tools()...)
 		state := &workerState{}
 		finishTool, err := newAgentFinishTool(state, name, role, deps.lifecycle)
 		if err != nil {
@@ -269,6 +272,8 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			if deps.policy != nil {
 				next = NewApprovalTool(next, deps.policy, name)
 			}
+			// MCP calls count outside approval: a denied call still counts.
+			next = deps.mcp.Counted(next)
 			gated = append(gated, &gateTool{
 				next: next, ctrl: deps.ctrl, agentID: name, meter: deps.meter,
 				activity: deps.activity, lifecycle: state, loop: loop,
@@ -301,7 +306,7 @@ func newWorkerFactory(deps workerFactoryDeps) WorkerFactory {
 			gate.SetStateBlock(deps.lifecycle.StateBlock)
 		}
 
-		instruction := workerPrompt(deps.target, deps.lifecycle.instruction, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture)
+		instruction := workerPrompt(deps.target, deps.lifecycle.instruction, spec, deps.catalog.Essential()+deps.catalog.Prompt(), deps.lifecycle.objectivePattern, deps.settings.OpsecPosture, mcpWorkerSection(deps.mcp.Usage(), mcpToolNames(deps.mcp)))
 		inner, err := NewChatAgent(ctx, BuildConfig{
 			Name: name, Description: "Parrier " + role + " worker",
 			Instruction: instruction, Model: gate, Tools: gated,

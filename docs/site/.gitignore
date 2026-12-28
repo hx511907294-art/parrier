@@ -21,6 +21,7 @@ pnpm-debug.log*
 .DS_Store
 # generated from docs/*.md by scripts/sync-docs.mjs
 src/content/docs/guides/container-runtime.md
+src/content/docs/guides/mcp-servers.md
 src/content/docs/guides/privacy-gateway.md
 src/content/docs/reference/events.md
 src/content/docs/reference/runtime.md

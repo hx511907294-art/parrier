@@ -19,6 +19,14 @@ export type Launch = {
   target: string; app?: string; instruction?: string; scan_mode: string; budget: number; max_turns?: number;
   auto: boolean; stop_when_done: boolean; coverage: string; privacy: boolean; posture: string;
   provider: string; model?: string; roles?: Record<string, Role>;
+  /** Exactly these MCP servers; null (old runs) means every enabled one. */
+  mcp?: string[] | null;
+};
+/** Missing fields are empty: the server omits them. Env and header values come back masked. */
+export type MCPServer = {
+  name: string; description: string; enabled?: boolean; transport: "stdio" | "http";
+  command?: string; args?: string[]; env?: Record<string, string>;
+  url?: string; headers?: Record<string, string>; allowed_tools?: string[]; call_timeout_seconds?: number;
 };
 export type Prices = { input_mtok?: number; cached_input_mtok?: number; output_mtok?: number };
 export type Provider = {
@@ -46,7 +54,7 @@ export type Settings = {
   engine: Engine; proxies: Proxy[]; proxy_mode: string; proxy_error: string;
   notify: Notify; notify_errors: Record<string, string>;
   remote: Remote; tunnel: { available: boolean; state: "off" | "connecting" | "on" | "failed"; url?: string; error?: string };
-  apps: string[];
+  apps: string[]; mcp_servers: MCPServer[];
 };
 export type Notice = { id: number; kind: string; run: string; title: string; detail?: string; severity?: string; read: boolean };
 
@@ -90,6 +98,7 @@ export const settingsTabs = [
   { id: "models", label: "Models" },
   { id: "engine", label: "Scans" },
   { id: "proxies", label: "Proxies" },
+  { id: "mcp", label: "MCP servers" },
   { id: "notifications", label: "Notifications" },
   { id: "remote", label: "Remote access" },
   { id: "password", label: "Password" },

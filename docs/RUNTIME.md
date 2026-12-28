@@ -121,6 +121,19 @@ the depth setting is the switch: standard/deep hints carry a "lead delegates"
 marker, the depth popup's footer states the rule, and the running header shows
 `full auto` / `cov:<profile>` badges for the non-default launch choices.
 
+## MCP servers
+
+The run's [MCP servers](MCP.md) are connected once, after the built-in tools are
+built. Their tools (`mcp_<server>__<tool>`) join the tool list of the lead and of
+every worker, including a lead whose execution tools are partitioned away, and
+pass through the same privacy, gate and approval wrappers. A server that fails to
+connect is reported (`mcp_server` event) and left out.
+
+Use is mandatory: `finish_scan` and `task_done` are refused while an available
+server has no call from the lead or any worker (`internal/agent/mcp.go`,
+`lifecycle.go`). The pinned RUN STATE block shows one line per server, and the
+lead gets one reminder at turn 3. Call counts live in memory only.
+
 ## HITL: approval and decision
 
 Every lead and worker tool call is wrapped by `ApprovalTool` (`approval.go`),
@@ -129,7 +142,7 @@ which classifies the call by risk via a policy matrix (`policy_matrix.go`):
 | Risk | Meaning |
 |---|---|
 | `L0` | Auto-allowed. Most recon/probe/lifecycle tools, GET `http_request`. |
-| `L1` | Needs operator approval in `supervised`/`manual` mode. Write-ish tools: `exec_command`, `proxy_repeat_request`, `session_start`, `session_send`, `identity_replay`, `compare_identities`, `validate_finding`, `recon_graphql`, most `probe_*`. `http_request`/`proxy_repeat_request` escalate L0→L1 dynamically on POST/PUT/PATCH/DELETE. |
+| `L1` | Needs operator approval in `supervised`/`manual` mode. Write-ish tools: `exec_command`, `proxy_repeat_request`, `session_start`, `session_send`, `identity_replay`, `compare_identities`, `validate_finding`, `recon_graphql`, most `probe_*`. `http_request`/`proxy_repeat_request` escalate L0→L1 dynamically on POST/PUT/PATCH/DELETE. Operator-connected MCP tools (`mcp_<server>__<tool>`) are L1 unless the policy names them. |
 | `L2`/`L3` | Exist in the type system for operator overrides; `frida_attach`/`frida_spawn_hook`/`frida_enumerate` ship as L2 (dynamic instrumentation). |
 | `FORBIDDEN` | Always refused, never prompts — destructive shell patterns on `exec_command` (`rm -rf /`, fork bombs, and `mkfs`/`shutdown`/`reboot`/`halt` where the shell would run them). The agent gets the refusal as a tool result and carries on. |
 

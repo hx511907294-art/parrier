@@ -33,6 +33,7 @@ Everything runs in disposable containers, never on your machine.
 - **Web, API, host.** Crawling, recon, injection and auth probes, identity replay across roles.
 - **Android.** APK analysis, Frida hooks, SSL unpinning, traffic capture.
 - **Proxy pool.** Rotates your own proxies when a site blocks the agent.
+- **MCP servers.** Add your own tools in the dashboard, and the agents must use them. [docs/MCP.md](docs/MCP.md)
 - **Any model, set up in the console.** 13 provider presets, live model lists per key, a model per agent role, budget caps.
 - **Reports.** Markdown, JSON and CSV, one file per finding.
 
@@ -98,7 +99,7 @@ parrier web reset-password   # forget the password
 ```
 
 Several scans at once, their agents live, approvals, reports, and settings for models,
-roles, proxies and Discord, Slack or Telegram messages. The first visit sets the password,
+roles, proxies, MCP servers and Discord, Slack or Telegram messages. The first visit sets the password,
 and only counts from `localhost`. After a reboot, run `parrier web` again.
 
 To use it from another machine:
@@ -125,7 +126,7 @@ parrier --resume <run-name>
 ```
 
 Flags: `--scan-mode quick|standard|deep`, `--instruction`, `--max-budget`, `--max-turns`,
-`--model`, `--attach`, `--run-name`, `--output`. Parrier runs in a container, so paths are
+`--model`, `--attach`, `--run-name`, `--output`, `--mcp`. Parrier runs in a container, so paths are
 container paths: a file copied to `~/.parrier/targets/` (`targets/` in a source checkout)
 is `/targets/<file>`, read-only, and a run is resumed by its folder name. From source, use
 `./parrier.sh` in place of `parrier`.
@@ -243,7 +244,7 @@ make web             # build the dashboard's pages into the binary (needs Node)
 Before contributing, read [AGENTS.md](AGENTS.md), [docs/STATE.md](docs/STATE.md) and
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
-More: [parrier.udp.re](https://parrier.udp.re) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/TRANSCRIPT.md](docs/TRANSCRIPT.md)
+More: [parrier.udp.re](https://parrier.udp.re) · [docs/RUNTIME.md](docs/RUNTIME.md) · [docs/MCP.md](docs/MCP.md) · [docs/TRANSCRIPT.md](docs/TRANSCRIPT.md)
 
 ---
 

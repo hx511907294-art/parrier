@@ -133,7 +133,7 @@ type workerSpawnArgs struct {
 // started runs for every worker that was launched.
 func NewSpawnAgentsTool(reg *WorkerRegistry, parent string, parentDepth int, started func(name string)) (tool.InvokableTool, error) {
 	return utils.InferTool("spawn_agents",
-		"Create worker agents (recon, exploit, validate, report, cleanup) and start each on its task in the background. Returns at once; collect results with wait_for_workers. The task is the whole brief a worker gets. To give a worker follow-up work after its result arrives, call it by name: it continues its own history. A single call is capped at max concurrent agents.",
+		"Create worker agents (recon, exploit, validate, report, cleanup) and start each on its task in the background. Returns at once; collect results with wait_for_workers. The task is the whole brief a worker gets. To give a worker follow-up work after its result arrives, call it by name: it continues its own history. A single call is capped at max concurrent agents. Workers get the operator's connected MCP tools too, if any.",
 		func(ctx context.Context, args *workerSpawnArgs) (string, error) {
 			names, err := reg.Spawn(ctx, args.Agents, parent, parentDepth+1)
 			if err != nil {

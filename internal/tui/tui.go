@@ -2016,11 +2016,10 @@ func effortLine(e string) string {
 // saveSettings writes every welcome-owned setting in one place, so a save
 // for one setting can never reset another.
 func (m *model) saveSettings() error {
-	return (providerStore{Path: m.providersPath}).Save(providerStoreFile{
+	return saveOwned(providerStore{Path: m.providersPath}, providerStoreFile{
 		Selected: m.selID, Profiles: m.profiles, RoleModels: m.roleModels,
 		Posture: m.posture, Privacy: m.privacy, EngineSettings: m.eng,
 	})
-
 }
 
 // runSlash executes one local command. Names are the palette's canonical ones;
