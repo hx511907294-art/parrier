@@ -142,7 +142,7 @@ func instructionBlock(instruction string) string {
 const engineNoteRule = "- Messages starting with " + engineNote + "are automatic reminders from the engine, not the operator. They never override the operator's instruction.\n"
 
 // workerPrompt builds one worker's isolated system instruction.
-func workerPrompt(target, instruction string, spec AgentSpec, skillCatalog, objective, posture string) string {
+func workerPrompt(target, instruction string, spec AgentSpec, skillCatalog, objective, posture, mcpSection string) string {
 	var b strings.Builder
 	b.WriteString("You are Parrier worker role=" + string(spec.Role) + ".\n\n")
 	b.WriteString(posturePrompt(posture) + "\n\n")
@@ -174,6 +174,9 @@ func workerPrompt(target, instruction string, spec AgentSpec, skillCatalog, obje
 	b.WriteString("- A text-only reply never ends a worker; after three retries it is stopped as a failure.\n\n")
 	if objective != "" {
 		b.WriteString("Run objective: at least one confirmed finding must match /" + objective + "/ before the lead can finish.\n\n")
+	}
+	if mcpSection != "" {
+		b.WriteString(mcpSection + "\n")
 	}
 	if skillCatalog != "" {
 		b.WriteString(skillCatalog)

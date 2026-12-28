@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"parrier/internal/events"
+	"parrier/internal/mcpbridge"
 	"parrier/internal/report"
 )
 
@@ -39,6 +40,9 @@ type lifecycle struct {
 	// collected with wait_for_workers yet; finish_scan refuses while any remain.
 	// nil (the default) means none.
 	uncollected func() int
+	// mcpUsage reports the operator's MCP servers; finish_scan refuses while an
+	// available one has never been called. nil means no MCP.
+	mcpUsage func() []mcpbridge.Usage
 
 	// instruction is the operator's prose instruction for the whole run. Set
 	// before any agent is built, then only read.
@@ -1349,6 +1353,22 @@ func (l *lifecycle) Finish(args finishScanArgs) (string, error) {
 		l.mu.Unlock()
 		return "", fmt.Errorf("Validation failed: %s", strings.Join(missing, "; "))
 	}
+	// The MCP gate is ABSOLUTE too: the operator connected these servers on
+	// purpose, and a scan that ignored one can be useless to them. No second
+	// call forces it; the operator's escape is seize.
+	if unused := unusedMCP(l.mcpUsage); len(unused) > 0 {
+		l.mu.Unlock()
+		names := make([]string, len(unused))
+		var b strings.Builder
+		fmt.Fprintf(&b, "refused: %d connected MCP server(s) were never called. The scan is NOT done — resolve this TODO before finishing:\n", len(unused))
+		for i, u := range unused {
+			names[i] = u.Name
+			fmt.Fprintf(&b, "  [ ] %s — %s\n", u.Name, strings.Join(strings.Fields(u.Description), " "))
+		}
+		b.WriteString(`Call at least one tool of each server above (its result can be "nothing relevant") before finish_scan. finish_scan only succeeds once every available MCP server has been called.`)
+		l.emit(events.NewAgentMessage("engine", "finish_scan refused: MCP server(s) never called: "+strings.Join(names, ", ")+"; the operator's stop is seize"))
+		return "", errors.New(b.String())
+	}
 	// The follow-up gate is ABSOLUTE: surfaces left as needs_follow_up are
 	// open work the lead must not walk away from — finishing over them is a
 	// superficial scan. Every finish attempt with unresolved follow-ups is
@@ -1820,6 +1840,18 @@ func (l *lifecycle) StateBlock() string {
 			met = "met"
 		}
 		fmt.Fprintf(&b, "objective /%s/: %s\n", clip(l.objectivePattern, 120), met)
+	}
+	if l.mcpUsage != nil {
+		for _, u := range l.mcpUsage() {
+			switch {
+			case !u.Available:
+				b.WriteString("mcp " + u.Name + ": exited\n")
+			case u.Calls == 0:
+				b.WriteString("mcp " + u.Name + ": UNUSED\n")
+			default:
+				fmt.Fprintf(&b, "mcp %s: %d call(s)\n", u.Name, u.Calls)
+			}
+		}
 	}
 	if l.stopWhenDone {
 		confirmed := 0

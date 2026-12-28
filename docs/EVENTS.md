@@ -54,7 +54,7 @@ in both modes.
 | `instruction_delivered` | `agent`, `count` | Emitted when a model call reads queued operator text. |
 | `usage_updated` | `agent`, `spent_usd`, `input_tokens`, `output_tokens`, `cached_input_tokens`, `cache_hit_pct`, `elapsed_ms` | Per-agent cumulative, after every metered turn. |
 | `budget_updated` | `spent_usd`, `cap_usd`, `input_tokens`, `cached_input_tokens`, `cost_complete` | Run totals. `cost_complete=false` means pricing is unknown/partial. |
-| `mcp_server` | `name`, `transport` (`stdio`\|`http`), `tool_count`, `error` (optional) | One per selected MCP server, at run start. `error` is set when the server did not come up; it contributes no tools and the run goes on. Env and header values never appear. |
+| `mcp_server` | `name`, `transport` (`stdio`\|`http`), `tool_count`, `error` (optional) | One per selected MCP server, at run start. `error` is set when the server did not come up; it contributes no tools and the run goes on. A server that dies mid-run gets a second one, with `tool_count` 0 and `error` the exit text. Env and header values never appear. |
 | `run_finished` | `status`, `reason`, `elapsed_ms`, `totals` | Last event. Status: `completed`\|`max_turns`\|`seized`\|`budget_cap`\|`text_only_stop`\|`exited_error`. |
 
 ### `finding_recorded` fields

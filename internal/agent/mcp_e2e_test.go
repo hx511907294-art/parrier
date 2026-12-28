@@ -101,10 +101,13 @@ type mcpServerEvent struct {
 	Error     string `json:"error"`
 }
 
+// The lead tries to finish before calling the server: refused. It calls the
+// server, and the same finish then succeeds.
 func TestMCPE2E(t *testing.T) {
 	script := &providerScript{replies: []scriptReply{
+		coverageReply(), findingReply(), impactReply(), finishReply(),
 		{tools: []scriptTool{{id: "call-mcp", name: "mcp_inv__lookup_host", args: `{}`}}},
-		coverageReply(), findingReply(), impactReply(), finishReply(), finalReply(),
+		finishReply(), finalReply(),
 	}}
 	provider := script.server(t)
 	defer provider.Close()
@@ -120,8 +123,17 @@ func TestMCPE2E(t *testing.T) {
 	if calls != 1 {
 		t.Fatalf("lookup_host ran %d times, want 1", calls)
 	}
-	if script.requestCount() < 2 || !strings.Contains(script.requestJSON(1), "owner=team-blue 10.9.8.7") {
+	if script.requestCount() < 6 {
+		t.Fatalf("requests = %d, want 6\n%s", script.requestCount(), out.String())
+	}
+	if !strings.Contains(script.requestJSON(4), "finish_scan only succeeds once every available MCP server has been called") {
+		t.Fatal("the early finish_scan was not refused for the unused server")
+	}
+	if !strings.Contains(script.requestJSON(5), "owner=team-blue 10.9.8.7") {
 		t.Fatal("the MCP result never reached the transcript")
+	}
+	if !strings.Contains(out.String(), `"status":"completed"`) {
+		t.Fatalf("the run did not complete after the server was called\n%s", out.String())
 	}
 	first := script.requestJSON(0)
 	if !strings.Contains(first, "## Connected MCP servers (mandatory)") || !strings.Contains(first, "mcp_inv__lookup_host") {

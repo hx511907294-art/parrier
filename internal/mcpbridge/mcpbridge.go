@@ -21,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudwego/eino/components/tool"
@@ -58,6 +59,9 @@ type Options struct {
 	Bound        func(string) string                           // sandbox.BoundOutput bound to the workspace
 	StartTimeout time.Duration                                 // 0 = 30s
 	Transport    func(launch.MCPServer) (mcp.Transport, error) // test seam; nil = real
+	// OnExit runs once when a connected server dies mid-run (not on Close),
+	// with the redacted exit text.
+	OnExit func(name, errText string)
 }
 
 // Status is the connection result for one server.
@@ -73,6 +77,7 @@ type Status struct {
 type Manager struct {
 	servers []*server
 	tools   []tool.InvokableTool
+	byTool  map[string]*server
 }
 
 // server is the per-server state: its session, container, stderr and
@@ -88,6 +93,8 @@ type server struct {
 	watched   chan struct{} // closed when the session ends
 	remote    []*mcp.Tool   // discovered, before naming
 	status    Status
+	onExit    func(name, errText string)
+	calls     atomic.Int64
 
 	mu     sync.Mutex
 	dead   bool
@@ -103,7 +110,7 @@ func Connect(ctx context.Context, servers []launch.MCPServer, o Options) *Manage
 	if o.Bound == nil {
 		o.Bound = func(s string) string { return s }
 	}
-	m := &Manager{servers: make([]*server, len(servers))}
+	m := &Manager{servers: make([]*server, len(servers)), byTool: map[string]*server{}}
 	var wg sync.WaitGroup
 	for i, cfg := range servers {
 		wg.Add(1)
@@ -113,6 +120,19 @@ func Connect(ctx context.Context, servers []launch.MCPServer, o Options) *Manage
 		}()
 	}
 	wg.Wait()
+	// OnExit is armed only now, so a server that fails while starting is
+	// reported once, by its status error.
+	for _, s := range m.servers {
+		if s.status.Error == "" && o.OnExit != nil {
+			s.mu.Lock()
+			s.onExit = o.OnExit
+			dead := s.dead
+			s.mu.Unlock()
+			if dead {
+				s.reportExit(o.OnExit)
+			}
+		}
+	}
 
 	used := map[string]bool{}
 	for _, s := range m.servers {
@@ -124,6 +144,7 @@ func Connect(ctx context.Context, servers []launch.MCPServer, o Options) *Manage
 			}
 			s.status.Tools = append(s.status.Tools, mt.name)
 			m.tools = append(m.tools, mt)
+			m.byTool[mt.name] = s
 		}
 		s.remote = nil
 	}
@@ -232,11 +253,21 @@ func startErr(ctx context.Context, timeout time.Duration, err error) error {
 func (s *server) exited() {
 	s.mu.Lock()
 	s.dead = true
-	closed := s.closed
+	closed, onExit := s.closed, s.onExit
 	s.mu.Unlock()
-	if !closed && s.stop != nil {
+	if closed {
+		return
+	}
+	if s.stop != nil {
 		s.stop(s.container)
 	}
+	if onExit != nil {
+		s.reportExit(onExit)
+	}
+}
+
+func (s *server) reportExit(onExit func(name, errText string)) {
+	onExit(s.cfg.Name, strings.TrimPrefix(s.exitedText(), "ERROR: "))
 }
 
 func (s *server) isDead() bool {

@@ -965,6 +965,9 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// invocation is in flight; background workers no longer exist.
 	lc.activeChildren = workerReg.InFlight
 	lc.uncollected = workerReg.PendingCompletions
+	if mcpManager != nil {
+		lc.mcpUsage = mcpManager.Usage
+	}
 	if err := saveResumeState(runDir, resumeStateNow(lc.NextFinding())); err != nil {
 		return fail("config_error", "resume state write failed: "+err.Error())
 	}
@@ -1110,7 +1113,8 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 			},
 		}
 		leadGateTools = append(leadGateTools, gt)
-		gatedTools = append(gatedTools, NewApprovalTool(gt, matrix, "lead"))
+		// MCP calls count outside approval: a denied call still counts.
+		gatedTools = append(gatedTools, mcpManager.Counted(NewApprovalTool(gt, matrix, "lead")))
 	}
 	if opts.Settings.LoopDetect {
 		modelWithGates.SetLoopDetection(true)
@@ -1135,8 +1139,12 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	diminishN := newDiminishingReturnsNudger(dryWorkerThreshold, stopWhenDone, lc.ConfirmedCount, lc.OpenWork, func(text string) {
 		emit(events.NewAgentMessage("control", text))
 	})
+	mcpN := newMCPNudger(mcpManager.Usage, func(text string) {
+		emit(events.NewAgentMessage("control", text))
+	})
 	modelWithGates.nudge = func(turn, maxTurns int) []string {
 		out := finishN.next(turn, maxTurns)
+		out = append(out, mcpN.next(turn, maxTurns)...)
 		out = append(out, soloN.next(turn, maxTurns)...)
 		out = append(out, diminishN.next(turn, maxTurns)...)
 		return out
