@@ -32,8 +32,9 @@ func selectedMCP(opts Options) []launch.MCPServer {
 	return servers
 }
 
-// startMCP connects the selected servers. A server that fails is a stderr
-// warning and an mcp_server event with error; every server gets one event.
+// startMCP connects the selected servers. A server that fails, at start or
+// later, is a stderr warning, an mcp_server event with error and an engine
+// agent_message the operator sees; every server gets one mcp_server event.
 // nil when nothing is selected.
 func startMCP(ctx context.Context, opts Options, servers []launch.MCPServer, exec *sandbox.Executor, bound func(string) string, emit func(*events.Event)) *mcpbridge.Manager {
 	if len(servers) == 0 {
@@ -44,6 +45,8 @@ func startMCP(ctx context.Context, opts Options, servers []launch.MCPServer, exe
 		OnExit: func(name, errText string) {
 			fmt.Fprintf(opts.Stderr, "parrier: %s\n", errText)
 			emit(events.NewMCPServer(name, transportOf(servers, name), 0, errText))
+			// errText is already "MCP server <name> exited: <tail>", redacted.
+			emit(events.NewAgentMessage("engine", errText))
 		},
 	})
 	for _, st := range mgr.Statuses() {
@@ -52,6 +55,8 @@ func startMCP(ctx context.Context, opts Options, servers []launch.MCPServer, exe
 		}
 		if st.Error != "" {
 			fmt.Fprintf(opts.Stderr, "parrier: MCP %s: %s\n", st.Name, st.Error)
+			// mcp_server is not rendered; agent_message is, in web and TUI.
+			emit(events.NewAgentMessage("engine", "MCP server "+st.Name+" unavailable: "+strings.TrimPrefix(st.Error, "MCP server "+st.Name+": ")))
 		}
 		emit(events.NewMCPServer(st.Name, st.Transport, len(st.Tools), st.Error))
 	}

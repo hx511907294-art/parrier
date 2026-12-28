@@ -14,6 +14,7 @@ import (
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"parrier/internal/events"
 	"parrier/internal/launch"
 	"parrier/internal/mcpbridge"
 )
@@ -298,5 +299,62 @@ func TestMCPE2EWorker(t *testing.T) {
 	}
 	if calls != 1 {
 		t.Fatalf("worker lookup_host calls = %d, want 1\n%s", calls, out.String())
+	}
+}
+
+// A server that fails to start, or dies later, is an engine agent_message, so
+// the web UI and TUI show it; no secret is in the text.
+func TestStartMCPReportsUnavailableAndExited(t *testing.T) {
+	srv := mcp.NewServer(&mcp.Implementation{Name: "live", Version: "1"}, nil)
+	mcp.AddTool(srv, &mcp.Tool{Name: "ping"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, any, error) {
+		return &mcp.CallToolResult{}, nil, nil
+	})
+	var live *mcp.ServerSession
+	servers := []launch.MCPServer{
+		{Name: "bad", Transport: "http", URL: "https://bad.invalid/mcp", Headers: map[string]string{"Authorization": "hdrsecret"}},
+		{Name: "live", Transport: "http", URL: "https://live.invalid/mcp", Headers: map[string]string{"Authorization": "hdrsecret"}},
+	}
+	opts := Options{Stderr: io.Discard, MCPTransport: func(s launch.MCPServer) (mcp.Transport, error) {
+		if s.Name == "bad" {
+			return nil, errors.New("refused with hdrsecret")
+		}
+		ct, st := mcp.NewInMemoryTransports()
+		ss, err := srv.Connect(context.Background(), st, nil)
+		if err != nil {
+			return nil, err
+		}
+		live = ss
+		return ct, nil
+	}}
+	msgs := make(chan string, 8)
+	emit := func(e *events.Event) {
+		if e.Type == "agent_message" && e.Agent == "engine" {
+			msgs <- e.Text
+		}
+	}
+	mgr := startMCP(context.Background(), opts, servers, nil, nil, emit)
+	defer mgr.Close()
+	next := func() string {
+		select {
+		case m := <-msgs:
+			return m
+		case <-time.After(5 * time.Second):
+			t.Fatal("no engine message")
+			return ""
+		}
+	}
+	got := next()
+	if !strings.HasPrefix(got, "MCP server bad unavailable: ") || !strings.Contains(got, "refused") {
+		t.Fatalf("start failure message = %q", got)
+	}
+	_ = live.Close()
+	exited := next()
+	if !strings.HasPrefix(exited, "MCP server live exited:") {
+		t.Fatalf("exit message = %q", exited)
+	}
+	for _, m := range []string{got, exited} {
+		if strings.Contains(m, "hdrsecret") || strings.Contains(m, ".invalid") {
+			t.Fatalf("a secret leaked: %q", m)
+		}
 	}
 }
