@@ -70,6 +70,8 @@ type StoreFile struct {
 	Posture    string                    `json:"posture,omitempty"` // quiet | balanced | loud
 	// Privacy masks target data from the model provider (PARRIER_PRIVACY=mask).
 	Privacy bool `json:"privacy,omitempty"`
+	// MCPServers are edited in the web dashboard; see SelectMCP.
+	MCPServers []MCPServer `json:"mcp_servers,omitempty"`
 	EngineSettings
 }
 
