@@ -338,3 +338,19 @@ func TestAllowedToolNotOffered(t *testing.T) {
 		t.Fatalf("warnings = %v", w)
 	}
 }
+
+// The real error comes last, after npm noise: the tail is what is kept.
+func TestCappedBufferKeepsTail(t *testing.T) {
+	b := &cappedBuffer{max: 8}
+	for _, p := range []string{"npm warn ", "deprecated ", "E404 pkg"} {
+		if n, err := b.Write([]byte(p)); n != len(p) || err != nil {
+			t.Fatalf("Write = %d, %v", n, err)
+		}
+	}
+	if got := b.String(); got != "E404 pkg" {
+		t.Fatalf("kept %q, want the last 8 bytes", got)
+	}
+	if _, _ = b.Write([]byte("0123456789")); b.String() != "23456789" {
+		t.Fatalf("one oversized write kept %q", b.String())
+	}
+}

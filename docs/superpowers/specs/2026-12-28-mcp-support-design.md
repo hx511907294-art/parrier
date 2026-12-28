@@ -141,7 +141,7 @@ Package `internal/mcpbridge`, restored from `dcf674c^` and trimmed (no
      using the same hardened argv as `dockerArgs` (labels, cap-drop, limits,
      network, workspace mount, target mount) plus the server's `env`, and
      returns the process's stdin/stdout as an `io.ReadWriteCloser`. The MCP
-     client uses that as its transport. The first 4 KiB of stderr are kept
+     client uses that as its transport. The last 4 KiB of stderr are kept
      for error messages. The container is killed at run end. If the engine
      is killed, its stdin closes and a well-behaved server exits (`--rm` then
      removes the container); there is no other cleanup.
@@ -209,7 +209,9 @@ each reusing an existing mechanism:
    names) with: "Use these where they apply to your task." The lead's
    `spawn_worker` description says the workers have the MCP tools too.
 3. **Pinned RUN STATE.** `lifecycle.StateBlock` gets one line per server:
-   `mcp <name>: <n> call(s)` or `mcp <name>: UNUSED` or `mcp <name>: exited`.
+   `mcp <name>: <n> call(s)`, `mcp <name>: UNUSED`, `mcp <name>: exited`
+   (died after connecting) or `mcp <name>: unavailable` (failed to start or
+   exposes no tools).
    It is in front of the lead every turn, so the servers never scroll out of
    context.
 4. **finish_scan gate (absolute).** `finish_scan` is refused while any
@@ -234,7 +236,10 @@ unused, naming them (`modelWithGates.nudge`, like the existing nudgers).
 
 Automatic runs (TUI/web Auto, auto policy) call MCP tools with no approval.
 Supervised/manual runs ask for MCP tools the policy doesn't name. An explicit
-FORBIDDEN entry always refuses.
+FORBIDDEN entry refuses in supervised/manual runs and in headless runs with an
+operator policy (`PARRIER_APPROVAL_POLICY`). Dashboard and TUI Auto runs use
+the plain auto policy, which replaces the operator's, so no entry refuses
+there.
 
 An MCP tool the policy matrix does not name classifies **L1**.
 
@@ -253,17 +258,22 @@ An MCP tool the policy matrix does not name classifies **L1**.
   to the target: a server can reach anything the sandbox can. Docs say so.
 - `env` and `headers` hold secrets. Parrier never puts them into the prompt,
   events, run record or report itself. Whatever a server returns from a tool
-  call, including its own error results, is passed on as is, so do not use
-  servers that echo their secrets. For stdio, the `docker run` argv names
-  only the keys (`-e KEY`); the values reach the docker CLI through its
-  environment, which `ps` does not show, and that environment is a minimal
-  one (PATH, HOME, the Windows basics, `DOCKER_*`) so none of the engine's
-  own keys reach the container. The dashboard masks them on read, like
-  provider keys.
+  call, including its own error results, is passed on as is (privacy masking,
+  when on, still applies to results), so do not use servers that echo their
+  secrets. For stdio, the `docker run` argv names only the keys (`-e KEY`);
+  the values reach the docker CLI through its environment, which `ps` does
+  not show, and that environment is a minimal one (PATH, HOME, the Windows
+  basics, `DOCKER_*`) so none of the engine's own keys reach the container.
+  The dashboard masks them on read, more strictly than provider keys: only
+  the last 2 characters of a value of 16+ characters, nothing of a shorter
+  one.
 - Tool output is untrusted: bounded, masked, and labelled as data in the
   prompt section above. No other injection defence is promised.
-- Env and header values are redacted from connection, start, exit and protocol
-  errors, except values shorter than 4 characters.
+- Env and header values, and the server URL, are redacted from connection,
+  start, exit and protocol errors, except values shorter than 4 characters.
+- A server that fails to start or exits mid-run is also an engine
+  `agent_message` ("MCP server <name> unavailable: …" / "… exited: …"), so the
+  web UI and TUI show it.
 - Approval gating per above.
 
 ## Docs and tests

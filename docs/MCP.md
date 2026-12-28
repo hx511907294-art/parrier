@@ -27,8 +27,9 @@ lists the server's tools, so you know it works before a scan.
 | Call timeout in seconds | no | Per tool call. Empty uses 60. |
 | Tick it for new runs | no | A switch in the add form, and on each server in the list. New servers start switched off. |
 
-Saved secrets are shown masked. When you edit a server, leave a value empty to
-keep it. Changing the address of an HTTP server needs the header values again.
+Saved secrets are shown masked: only the last 2 characters of a value 16 or
+more characters long, nothing of a shorter one. When you edit a server, leave a
+value empty to keep it. Changing the address of an HTTP server needs the header values again.
 Put secrets in environment variables or headers, not in arguments, which are not
 masked.
 
@@ -75,7 +76,10 @@ for the agents to force past it; you can stop the run with seize.
 
 Automatic runs (TUI/web Auto, auto policy) call MCP tools with no approval.
 Supervised/manual runs ask for MCP tools the policy doesn't name. An explicit
-FORBIDDEN entry always refuses.
+FORBIDDEN entry refuses in supervised/manual runs and in headless runs with an
+operator policy (`PARRIER_APPROVAL_POLICY`). Dashboard and TUI Auto runs use
+the plain auto policy, which replaces the operator's, so no entry refuses
+there.
 
 A headless command-line run uses the auto policy unless you set
 `PARRIER_APPROVAL_POLICY`.
@@ -94,9 +98,11 @@ A headless command-line run uses the auto policy unless you set
   is a file.
 - Parrier never puts env or header values into the prompt, events or report
   itself, and it removes them from connection, start, exit and protocol errors
-  (except values shorter than 4 characters). **Whatever a server returns from a
-  tool call, including its own error results, is passed on as is**, so do not
-  use servers that echo their secrets.
+  (except values shorter than 4 characters); the server URL, which can carry a
+  token, is removed from them too. **Whatever a server returns from a tool
+  call, including its own error results, is passed on as is** (apart from
+  [privacy masking](PRIVACY.md), when that is on), so do not use servers that
+  echo their secrets.
 - Env and header values are stored with the dashboard's settings. For stdio, the
   `docker run` arguments name only the keys; the values go to the docker CLI
   through its environment, not its command line, and none of the engine's own

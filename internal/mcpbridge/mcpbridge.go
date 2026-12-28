@@ -414,6 +414,7 @@ func (t headerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.base.RoundTrip(cpy)
 }
 
+// cappedBuffer keeps the last max bytes written.
 type cappedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -424,13 +425,11 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	n := len(p)
-	if b.max > 0 && b.buf.Len() >= b.max {
-		return n, nil
-	}
-	if b.max > 0 && b.buf.Len()+len(p) > b.max {
-		p = p[:b.max-b.buf.Len()]
-	}
 	_, _ = b.buf.Write(p)
+	if b.max > 0 && b.buf.Len() > b.max {
+		// Keep the tail: the real error comes after npm's noise.
+		b.buf.Next(b.buf.Len() - b.max)
+	}
 	return n, nil
 }
 
