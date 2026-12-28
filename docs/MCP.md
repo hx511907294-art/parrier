@@ -97,5 +97,7 @@ A headless command-line run uses the auto policy unless you set
   (except values shorter than 4 characters). **Whatever a server returns from a
   tool call, including its own error results, is passed on as is**, so do not
   use servers that echo their secrets.
-- Env and header values are stored with the dashboard's settings and, for stdio,
-  appear in the `docker run` arguments.
+- Env and header values are stored with the dashboard's settings. For stdio, the
+  `docker run` arguments name only the keys; the values go to the docker CLI
+  through its environment, not its command line, and none of the engine's own
+  keys reach the container.

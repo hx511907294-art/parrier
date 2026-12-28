@@ -19,6 +19,8 @@ func TestStdioCommandArgv(t *testing.T) {
 	if name != "parrier-run-1-mcp-inv" || !regexp.MustCompile(`^parrier-[A-Za-z0-9][A-Za-z0-9_.-]{0,126}$`).MatchString(name) {
 		t.Fatalf("container name %q", name)
 	}
+	t.Setenv("PARRIER_API_KEY", "engine-only")
+	t.Setenv("DOCKER_HOST", "tcp://proxy:2375")
 	env := []string{"TOKEN=t"}
 	cmd := e.StdioCommand(context.Background(), name, env, "npx", "-y", "pkg")
 	if cmd.Args[0] != "docker" || cmd.Dir != e.workspace || cmd.Stdin != nil || cmd.Stdout != nil || cmd.Process != nil {
@@ -30,15 +32,25 @@ func TestStdioCommandArgv(t *testing.T) {
 	joined := strings.Join(cmd.Args, " ")
 	for _, want := range []string{
 		"run --rm -i", "--name " + name, "--cap-drop ALL", "--security-opt no-new-privileges",
-		"--tmpfs /tmp:rw,nosuid,size=512m", "-e TOKEN=t", "-e HOME=/tmp",
+		"--tmpfs /tmp:rw,nosuid,size=512m", "-e TOKEN ", "-e HOME=/tmp",
 	} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("args missing %q:\n%s", want, joined)
 		}
 	}
-	for _, banned := range []string{"ADB_SERVER_SOCKET=x", "size=64m"} {
+	for _, banned := range []string{"ADB_SERVER_SOCKET=x", "size=64m", "TOKEN=t"} {
 		if strings.Contains(joined, banned) {
 			t.Errorf("args contain %q:\n%s", banned, joined)
+		}
+	}
+	// Secrets go through the CLI's env, which ps does not show; the engine's
+	// own keys stay out of it.
+	if !slices.Contains(cmd.Env, "TOKEN=t") || !slices.Contains(cmd.Env, "DOCKER_HOST=tcp://proxy:2375") {
+		t.Errorf("cmd.Env lacks TOKEN or DOCKER_HOST: %v", cmd.Env)
+	}
+	for _, kv := range cmd.Env {
+		if strings.HasPrefix(kv, "PARRIER_API_KEY=") || strings.HasPrefix(kv, "HOME=/tmp") {
+			t.Errorf("cmd.Env has %q", kv)
 		}
 	}
 	if want := " parrier-sandbox:test npx -y pkg"; !strings.HasSuffix(joined, want) {

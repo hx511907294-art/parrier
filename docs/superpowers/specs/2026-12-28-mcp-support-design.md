@@ -254,9 +254,12 @@ An MCP tool the policy matrix does not name classifies **L1**.
 - `env` and `headers` hold secrets. Parrier never puts them into the prompt,
   events, run record or report itself. Whatever a server returns from a tool
   call, including its own error results, is passed on as is, so do not use
-  servers that echo their secrets. The values do appear in the `docker run` argv inside the
-  engine container (same exposure as `PARRIER_*` keys today). The dashboard
-  masks them on read, like provider keys.
+  servers that echo their secrets. For stdio, the `docker run` argv names
+  only the keys (`-e KEY`); the values reach the docker CLI through its
+  environment, which `ps` does not show, and that environment is a minimal
+  one (PATH, HOME, the Windows basics, `DOCKER_*`) so none of the engine's
+  own keys reach the container. The dashboard masks them on read, like
+  provider keys.
 - Tool output is untrusted: bounded, masked, and labelled as data in the
   prompt section above. No other injection defence is promised.
 - Env and header values are redacted from connection, start, exit and protocol
