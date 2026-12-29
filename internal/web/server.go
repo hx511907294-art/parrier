@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"parrier/internal/launch"
@@ -55,6 +57,7 @@ type Server struct {
 	runs    *manager
 	notify  *notifier
 	tunnel  *tunnel
+	logins  *loginLog
 	store   launch.Store
 	models  func(ctx context.Context, base, key string, p llm.Protocol) ([]string, error)
 	handler http.Handler
@@ -62,6 +65,8 @@ type Server struct {
 	// removed when it could not do that itself. Test seams.
 	probeTimeout    time.Duration
 	removeContainer func(name string)
+	// shodanBase is replaced by tests.
+	shodanBase string
 
 	settingsMu sync.Mutex // one read-modify-write of a settings file at a time
 	proxyMu    sync.Mutex // separate: a proxy test can take a minute
@@ -72,7 +77,8 @@ type Server struct {
 // New prepares a dashboard. Nothing runs until Run.
 func New(o Options) (*Server, error) {
 	s := &Server{opts: o, auth: newAuth(o.StateDir), notify: newNotifier(o.StateDir), store: launch.Store{Path: o.ProvidersPath}, models: llm.ListModels,
-		probeTimeout: mcpProbeTimeout, removeContainer: removeDockerContainer}
+		probeTimeout: mcpProbeTimeout, removeContainer: removeDockerContainer, shodanBase: "https://api.shodan.io"}
+	s.logins = &loginLog{dir: o.StateDir}
 	s.tunnel = &tunnel{dir: o.StateDir, bin: o.CloudflaredBin, origin: o.Origin}
 	s.runs = &manager{runsDir: o.RunsDir, targetsDir: o.TargetsDir, stateDir: o.StateDir, proxyPath: o.ProxyPath, engineBin: o.EngineBin,
 		max: max(o.MaxRuns, 1), store: s.store, note: s.notify.event,
@@ -147,6 +153,8 @@ func (s *Server) routes() http.Handler {
 	private.HandleFunc("DELETE /api/settings/proxies/{id}", s.deleteProxy)
 	private.HandleFunc("PUT /api/settings/proxies/mode", s.putProxyMode)
 	private.HandleFunc("POST /api/settings/proxies/test", s.postProxyTest)
+	private.HandleFunc("POST /api/settings/proxies/{id}/test", s.postOneProxyTest)
+	private.HandleFunc("POST /api/settings/shodan/test", s.postShodanTest)
 	private.HandleFunc("PUT /api/settings/notify", s.putNotify)
 	private.HandleFunc("POST /api/settings/notify/test", s.postNotifyTest)
 	private.HandleFunc("PUT /api/settings/remote", s.putRemote)
@@ -236,13 +244,17 @@ func (s *Server) getSession(w http.ResponseWriter, r *http.Request) {
 	reply(w, out)
 }
 
-func (s *Server) login(w http.ResponseWriter, r *http.Request, err error) {
+// login answers a password attempt and reports whether it opened a session.
+func (s *Server) login(w http.ResponseWriter, r *http.Request, err error) bool {
 	if err == nil {
 		var c *http.Cookie
 		if c, err = s.auth.open(isHTTPS(r)); err == nil {
 			http.SetCookie(w, c)
+			if known, err := s.auth.remember(isHTTPS(r)); err == nil {
+				http.SetCookie(w, known)
+			}
 			reply(w, struct{}{})
-			return
+			return true
 		}
 	}
 	code := http.StatusBadRequest
@@ -251,28 +263,33 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, err error) {
 		code = http.StatusTooManyRequests
 	case errors.Is(err, errBadPassword):
 		code = http.StatusUnauthorized
-	case errors.Is(err, errNotLocal):
+	case errors.Is(err, errNotLocal), errors.Is(err, errBadCode):
 		code = http.StatusForbidden
 	}
 	fail(w, code, err)
+	return false
 }
 
 func (s *Server) postSetup(w http.ResponseWriter, r *http.Request) {
-	var in struct{ Password string }
+	var in struct{ Password, Code string }
 	if !decode(w, r, &in) {
 		return
 	}
 	err := errNotLocal
 	if openedLocally(r) {
-		err = s.auth.setup(in.Password)
+		err = s.auth.setup(in.Password, in.Code)
 	}
-	s.login(w, r, err)
+	if s.login(w, r, err) {
+		s.logins.add(s.loginFrom(r))
+	}
 }
 
 func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 	var in struct{ Password string }
 	if decode(w, r, &in) {
-		s.login(w, r, s.auth.check(clientKey(r), in.Password))
+		if s.login(w, r, s.auth.check(s.auth.client(r), in.Password)) {
+			s.logins.add(s.loginFrom(r))
+		}
 	}
 }
 
@@ -287,7 +304,7 @@ func (s *Server) postPassword(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
-	err := s.auth.check(clientKey(r), in.Current)
+	err := s.auth.check(s.auth.client(r), in.Current)
 	if err == nil {
 		err = s.auth.setPassword(in.Next)
 	}
@@ -452,14 +469,65 @@ var (
 	findingFile = regexp.MustCompile(`^vulnerabilities/[A-Za-z0-9][A-Za-z0-9._-]*\.md$`)
 )
 
-// getFiles names the files of the run that getFile serves.
 type todoList struct {
 	Agent string            `json:"agent"`
 	Items []json.RawMessage `json:"items"`
 }
 
+const (
+	maxTodoFile  = 1 << 20
+	maxTodoFiles = 100
+)
+
+// openUntrusted opens a path that the run's sandbox can replace. Without
+// O_NONBLOCK, opening a named pipe waits for a writer.
+func openUntrusted(root *os.Root, name string) (*os.File, fs.FileMode, error) {
+	f, err := root.OpenFile(name, os.O_RDONLY|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return nil, 0, err
+	}
+	fi, err := f.Stat()
+	if err != nil {
+		f.Close()
+		return nil, 0, err
+	}
+	return f, fi.Mode(), nil
+}
+
+// todoFiles names the entries of the to-do folder, sorted.
+func todoFiles(root *os.Root) []string {
+	d, mode, err := openUntrusted(root, "workspace/.todos")
+	if err != nil {
+		return nil
+	}
+	defer d.Close()
+	if !mode.IsDir() {
+		return nil
+	}
+	names, _ := d.Readdirnames(maxTodoFiles)
+	slices.Sort(names)
+	return names
+}
+
+// readTodoFile reads one regular file of a sensible size.
+func readTodoFile(root *os.Root, name string) ([]byte, error) {
+	f, mode, err := openUntrusted(root, "workspace/.todos/"+name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	if !mode.IsRegular() {
+		return nil, errors.New("not a regular file")
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, maxTodoFile+1))
+	if err == nil && len(raw) > maxTodoFile {
+		err = errors.New("too large")
+	}
+	return raw, err
+}
+
 // getTodos returns each agent's to-do list, the lead's first. A list that is
-// being rewritten or is corrupt is left out until the next read.
+// being rewritten, corrupt or oversized is left out until the next read.
 func (s *Server) getTodos(w http.ResponseWriter, r *http.Request) {
 	name, _, ok := s.runName(w, r)
 	if !ok {
@@ -473,13 +541,12 @@ func (s *Server) getTodos(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer root.Close()
-	entries, _ := fs.ReadDir(root.FS(), "workspace/.todos")
-	for _, e := range entries { // ReadDir sorts by name
-		agent, ok := strings.CutSuffix(e.Name(), ".json")
+	for _, file := range todoFiles(root) {
+		agent, ok := strings.CutSuffix(file, ".json")
 		if !ok {
 			continue
 		}
-		raw, err := root.ReadFile("workspace/.todos/" + e.Name())
+		raw, err := readTodoFile(root, file)
 		if err != nil {
 			continue
 		}
@@ -501,6 +568,7 @@ func (s *Server) getTodos(w http.ResponseWriter, r *http.Request) {
 	reply(w, map[string]any{"lists": lists})
 }
 
+// getFiles names the files of the run that getFile serves.
 func (s *Server) getFiles(w http.ResponseWriter, r *http.Request) {
 	name, _, ok := s.runName(w, r)
 	if !ok {
@@ -633,6 +701,7 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 	if roleModels == nil {
 		roleModels = map[string]launch.RoleAssignment{}
 	}
+	f.ShodanKey = maskSecret(f.ShodanKey)
 	reply(w, map[string]any{
 		"selected": f.Selected, "providers": providers, "templates": templates,
 		"env_model": os.Getenv("PARRIER_MODEL"),
@@ -640,8 +709,8 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		"engine":  engineView{f.EngineSettings, posture, f.Privacy},
 		"proxies": proxies, "proxy_mode": pool.Mode(), "proxy_error": proxyError,
 		"notify": n, "notify_errors": failures,
-		"remote": remote, "tunnel": s.tunnel.current(),
-		"apps": s.runs.apps(), "mcp_servers": mcpViews(f.MCPServers),
+		"remote": remote, "tunnel": s.tunnel.current(), "logins": s.logins.all(),
+		"apps": s.runs.apps(), "mcp_servers": mcpViews(f.MCPServers), "shodan_env": strings.TrimSpace(os.Getenv("PARRIER_SHODAN_KEY")) != "",
 	})
 }
 
@@ -683,6 +752,8 @@ type engineView struct {
 	Privacy bool   `json:"privacy"`
 }
 
+var shodanKey = regexp.MustCompile(`^[A-Za-z0-9]{0,128}$`)
+
 func (s *Server) putEngine(w http.ResponseWriter, r *http.Request) {
 	var in engineView
 	if !decode(w, r, &in) {
@@ -702,6 +773,10 @@ func (s *Server) putEngine(w http.ResponseWriter, r *http.Request) {
 		err = errors.New("limits cannot be negative")
 	default:
 		err = s.updateStore(func(f *launch.StoreFile) error {
+			keepSecret(&in.ShodanKey, f.ShodanKey)
+			if !shodanKey.MatchString(in.ShodanKey) {
+				return errors.New("a Shodan key has only letters and digits")
+			}
 			f.EngineSettings, f.Posture, f.Privacy = in.EngineSettings, in.Posture, in.Privacy
 			return nil
 		})
@@ -996,6 +1071,53 @@ func (s *Server) postProxyTest(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (s *Server) postOneProxyTest(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	s.withPool(w, func(p *proxy.Pool) error { return p.Test(ctx, r.PathValue("id"), proxy.DefaultTestURL) })
+}
+
+// postShodanTest asks Shodan about the saved key. It costs no credits. The key
+// travels in the address, so transport errors are never shown.
+func (s *Server) postShodanTest(w http.ResponseWriter, r *http.Request) {
+	f, err := s.store.Load()
+	key := f.ShodanKey
+	if key == "" {
+		key = strings.TrimSpace(os.Getenv("PARRIER_SHODAN_KEY"))
+	}
+	if err != nil || key == "" {
+		fail(w, http.StatusBadRequest, errors.New("save a Shodan key first"))
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	var info struct {
+		Plan         string `json:"plan"`
+		QueryCredits int    `json:"query_credits"`
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.shodanBase+"/api-info?key="+url.QueryEscape(key), nil)
+	if err == nil {
+		var res *http.Response
+		if res, err = http.DefaultClient.Do(req); err == nil {
+			defer res.Body.Close()
+			switch {
+			case res.StatusCode == http.StatusUnauthorized:
+				fail(w, http.StatusBadGateway, errors.New("Shodan rejected the key"))
+				return
+			case res.StatusCode != http.StatusOK:
+				fail(w, http.StatusBadGateway, fmt.Errorf("Shodan answered %d", res.StatusCode))
+				return
+			}
+			err = json.NewDecoder(io.LimitReader(res.Body, 1<<16)).Decode(&info)
+		}
+	}
+	if err != nil {
+		fail(w, http.StatusBadGateway, errors.New("Shodan could not be reached"))
+		return
+	}
+	reply(w, info)
+}
+
 func (s *Server) putNotify(w http.ResponseWriter, r *http.Request) {
 	var in NotifySettings
 	if !decode(w, r, &in) {
@@ -1054,8 +1176,13 @@ func (s *Server) getNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) postRead(w http.ResponseWriter, r *http.Request) {
-	s.notify.markRead()
-	reply(w, struct{}{})
+	var in struct {
+		Run string `json:"run"`
+	}
+	if decode(w, r, &in) {
+		s.notify.markRead(in.Run)
+		reply(w, struct{}{})
+	}
 }
 
 // ---- frontend ----

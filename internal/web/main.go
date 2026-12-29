@@ -25,7 +25,7 @@ func Main(args []string, version string) int {
 	addr := fs.String("addr", "127.0.0.1:8787", "address to listen on")
 	targets := fs.String("targets", "targets", "folder with the app files offered as targets")
 	fs.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: parrier web [flags] [status | reset-password]\n\n  status          say whether a password is set\n  reset-password  forget the password; the next visit from this machine sets a new one")
+		fmt.Fprintln(os.Stderr, "usage: parrier web [flags] [status | reset-password]\n\n  status          say whether a password is set, or show the setup code\n  reset-password  forget the password and show a new setup code")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -67,7 +67,12 @@ func Main(args []string, version string) int {
 		fmt.Fprintln(os.Stderr, "parrier web:", err)
 		return 1
 	} else if !ok {
-		fmt.Println("no password yet: open the dashboard at localhost on this machine to set one")
+		code, err := a.setupCode()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "parrier web:", err)
+			return 1
+		}
+		fmt.Println("no password yet: open the dashboard at localhost on this machine and set one with this setup code:", code)
 	} else if fs.Arg(0) != "" {
 		fmt.Println("a password is set")
 	}

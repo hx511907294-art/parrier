@@ -77,7 +77,10 @@ func (c *RunConfig) ApplyModels(selected *Profile, roles map[string]RoleAssignme
 		}
 	} else {
 		c.Model, c.APIKey = os.Getenv("PARRIER_MODEL"), os.Getenv("PARRIER_API_KEY")
-		c.BaseURL, c.Protocol = os.Getenv("LLM_API_BASE"), os.Getenv("PARRIER_PROTOCOL")
+		c.BaseURL, c.Protocol = os.Getenv("PARRIER_API_BASE"), os.Getenv("PARRIER_PROTOCOL")
+		if strings.TrimSpace(c.BaseURL) == "" { // the engine's order
+			c.BaseURL = os.Getenv("LLM_API_BASE")
+		}
 		c.Prices = PricesFromEnv()
 	}
 	if c.Prices == nil {

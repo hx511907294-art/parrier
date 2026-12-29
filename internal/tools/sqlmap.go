@@ -129,6 +129,9 @@ func newSQLMapTool(runner ArgvRunner, checker *policy.Checker) (tool.InvokableTo
 			if target == "" {
 				return "", fmt.Errorf("url is required")
 			}
+			if err := CheckTargetVisible(append([]string{target, in.Data}, in.ExtraArgs...)...); err != nil {
+				return "", err
+			}
 			if checker != nil {
 				if v := checker.CheckTargetString(target); v.Banned && !v.Exempt {
 					return "", fmt.Errorf("the target is restricted and was not scanned")

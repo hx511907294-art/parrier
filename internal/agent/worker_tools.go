@@ -190,7 +190,7 @@ func newSendToAgentTool(reg *WorkerRegistry) (tool.InvokableTool, error) {
 			if !reg.Order(args.Agent, msg) {
 				return "", fmt.Errorf("worker %q is not running; call it by name to give it more work", args.Agent)
 			}
-			return "order queued for " + args.Agent + "; if it finishes before reading it, call it by name", nil
+			return "order queued for " + args.Agent + "; if it ends before reading it, the order comes back with its result", nil
 		})
 }
 
@@ -199,7 +199,7 @@ func newSendToAgentTool(reg *WorkerRegistry) (tool.InvokableTool, error) {
 // liveness hook, called while blocked.
 func NewWaitWorkersTool(reg *WorkerRegistry, tick func()) (tool.InvokableTool, error) {
 	return utils.InferTool("wait_for_workers",
-		"Block until at least one background worker finishes or sends an interim report, then return everything ready. Returns immediately when no worker is running. Call it when you have nothing else useful to do while workers run.",
+		"Block until at least one background worker finishes or sends an interim report, then return everything ready. Also returns when the operator sends you a message. Returns immediately when no worker is running. Call it when you have nothing else useful to do while workers run.",
 		func(ctx context.Context, _ *struct{}) (string, error) {
 			done, err := reg.WaitCompletions(ctx, tick)
 			if err != nil {
@@ -209,7 +209,10 @@ func NewWaitWorkersTool(reg *WorkerRegistry, tick func()) (tool.InvokableTool, e
 			if len(done) == 0 && len(running) == 0 {
 				return "no workers running", nil
 			}
-			blocks := make([]string, 0, len(done)+1)
+			blocks := make([]string, 0, len(done)+2)
+			if len(done) == 0 {
+				blocks = append(blocks, "No result yet: the operator sent you a message. Read it and act on it, then call wait_for_workers again.")
+			}
 			for _, c := range done {
 				blocks = append(blocks, "### "+c.Name+"\n"+c.Text)
 			}

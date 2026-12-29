@@ -185,6 +185,9 @@ func probeDo(ctx context.Context, checker *policy.Checker, client *http.Client, 
 	for k, v := range headers {
 		req.Header.Set(k, v)
 	}
+	if err := CheckTargetVisibleRequest(req, body); err != nil {
+		return 0, nil, false, err
+	}
 	resp, derr := client.Do(req)
 	if derr != nil {
 		return 0, nil, false, fmt.Errorf("request failed: %w", derr)

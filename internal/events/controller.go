@@ -424,6 +424,14 @@ func (c *Controller) QueueInstructionFor(agent, text string) {
 	c.mu.Unlock()
 }
 
+// HasInstructionsFor reports whether agent's next TakeInstructionsFor would
+// return anything.
+func (c *Controller) HasInstructionsFor(agent string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.agentInstructions[agent]) > 0 || len(c.instructions) > 0
+}
+
 // TakeInstructionsFor drains queued instructions for one agent. The agent's
 // dedicated queue goes first; the global queue follows as fallback (global
 // instructions still reach whoever calls next, which preserves the resume

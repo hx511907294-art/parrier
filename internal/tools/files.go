@@ -77,6 +77,9 @@ func runRead(ws *Workspace, in *ReadInput) (string, error) {
 }
 
 func runWrite(ws *Workspace, in *WriteInput) (string, error) {
+	if err := CheckTargetVisible(in.Path, in.Content); err != nil {
+		return "", err
+	}
 	full, err := ws.resolve(in.Path)
 	if err != nil {
 		return "", err

@@ -183,6 +183,9 @@ func serveLeadControl(ctx context.Context, r io.Reader, ctrl *events.Controller,
 			}
 			if item.targetsLead() {
 				ctrl.QueueInstructionFor("lead", item.Text)
+				if workerReg != nil {
+					workerReg.Wake()
+				}
 				if wantsPreempt(line) {
 					ctrl.InterruptFor("lead")
 				}

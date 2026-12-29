@@ -47,6 +47,9 @@ func newBrowserTool(runner ArgvRunner, checker *policy.Checker, binary string, s
 				return "", fmt.Errorf("args are required")
 			}
 			args := withBrowserSession(in.Args, agentName)
+			if err := CheckTargetVisible(strings.Join(args, " ")); err != nil {
+				return "", err
+			}
 			if checker != nil {
 				if v := checker.CheckCommand("agent-browser " + strings.Join(args, " ")); v != nil && v.Banned && !v.Exempt {
 					return "", fmt.Errorf("the browser command targets a restricted host or domain")

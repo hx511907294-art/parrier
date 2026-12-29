@@ -8,6 +8,8 @@ import (
 
 	"github.com/cloudwego/eino/adk"
 	"github.com/cloudwego/eino/schema"
+
+	"parrier/internal/events"
 )
 
 // An interim report must wake a lead that is waiting while the worker runs.
@@ -72,5 +74,75 @@ func TestSendToAgentNeedsARunningWorker(t *testing.T) {
 	}
 	if _, err := send.InvokableRun(context.Background(), `{"agent":"recon","message":"x"}`); err == nil {
 		t.Fatal("an order to a worker that is not running must fail loudly")
+	}
+}
+
+// An operator message must end a wait even though no worker has finished.
+func TestOperatorMessageWakesWaitingLead(t *testing.T) {
+	reg := NewWorkerRegistry(trivialFactory(t), 10, 4, 3)
+	if _, err := reg.Spawn(context.Background(), []AgentSpec{{Role: RoleRecon, Task: "map it"}}, "lead", 1); err != nil {
+		t.Fatal(err)
+	}
+	reg.mu.Lock()
+	reg.inflight["recon"] = 1
+	reg.mu.Unlock()
+	ctrl := events.NewController(events.ControllerHooks{})
+	reg.SetLeadMail(func() bool { return ctrl.HasInstructionsFor("lead") })
+	wait, err := NewWaitWorkersTool(reg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make(chan string, 1)
+	go func() {
+		out, _ := wait.InvokableRun(bgCtx(t), `{}`)
+		got <- out
+	}()
+	select {
+	case out := <-got:
+		t.Fatalf("wait returned before any message: %s", out)
+	case <-time.After(50 * time.Millisecond):
+	}
+	serveLeadControl(context.Background(), strings.NewReader(`{"type":"steer","text":"skip /admin"}`+"\n"), ctrl, nil, reg, nil, nil, nil)
+	select {
+	case out := <-got:
+		if !strings.Contains(out, "operator sent you a message") || !strings.Contains(out, "still running: recon") {
+			t.Fatalf("wait output = %q", out)
+		}
+	case <-time.After(bgWaitTimeout):
+		t.Fatal("wait_for_workers did not wake on an operator message")
+	}
+	if !ctrl.HasInstructionsFor("lead") {
+		t.Fatal("waking must leave the message for the lead's next model call")
+	}
+}
+
+// An order the worker never read returns with its result, once, and does not
+// leak into the worker's next run.
+func TestUnreadOrderReturnsWithResult(t *testing.T) {
+	reg := NewWorkerRegistry(trivialFactory(t), 10, 4, 3)
+	if _, err := reg.Spawn(context.Background(), []AgentSpec{{Role: RoleRecon, Task: "map it"}}, "lead", 1); err != nil {
+		t.Fatal(err)
+	}
+	// OnDone runs after the last model call and before the worker leaves
+	// inflight: the window in which an accepted order can no longer be read.
+	reg.SetOnDone(func(name, out string, _ error) string {
+		if !reg.Order(name, "focus on /admin") {
+			t.Error("order refused while the worker was still in flight")
+		}
+		return out
+	})
+	if _, err := reg.Start("recon", `{"request":"go"}`, nil); err != nil {
+		t.Fatal(err)
+	}
+	done, err := reg.WaitCompletions(bgCtx(t), nil)
+	if err != nil || len(done) != 1 {
+		t.Fatalf("completions = %v, err = %v", done, err)
+	}
+	if !strings.Contains(done[0].Text, "not delivered") || !strings.Contains(done[0].Text, "focus on /admin") {
+		t.Fatalf("result lacks the unread order: %q", done[0].Text)
+	}
+	w, _ := reg.Worker("recon")
+	if left := w.Inbox().drainOrders(); len(left) != 0 {
+		t.Fatalf("order left for the next run: %v", left)
 	}
 }

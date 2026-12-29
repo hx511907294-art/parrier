@@ -1,10 +1,12 @@
 package web
 
 import (
+	"crypto/hmac"
 	"crypto/pbkdf2"
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -21,19 +23,22 @@ import (
 
 const (
 	cookieName    = "parrier_session"
+	deviceCookie  = "parrier_device"
+	deviceTTL     = 365 * 24 * time.Hour
 	sessionTTL    = 7 * 24 * time.Hour
 	pbkdf2Rounds  = 600_000
 	minPassword   = 12
 	maxPassword   = 256
 	failWindow    = 15 * time.Minute
 	failPerClient = 5
-	// failTotal bounds guessing spread over many addresses. Only new logins
-	// stop; a session that is already open keeps working.
+	// failTotal bounds guessing spread over many addresses. Only logins from
+	// browsers that never logged in before stop.
 	failTotal = 100
 )
 
 var (
 	errBadPassword = errors.New("wrong password")
+	errBadCode     = errors.New("wrong setup code; `parrier web status` shows it on the machine that hosts the dashboard")
 	errNotLocal    = errors.New("set the first password on the machine that hosts the dashboard, at http://localhost")
 	errTooMany     = errors.New("too many attempts, wait a few minutes")
 	errWeak        = errors.New("the password needs 12 to 256 characters")
@@ -82,14 +87,45 @@ func (a *auth) load() (passwordFile, bool, error) {
 }
 
 func (a *auth) reset() error {
-	if err := os.Remove(a.passwordPath()); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return err
+	for _, p := range []string{a.codePath(), a.passwordPath()} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
 	}
 	return nil
 }
 
-// setup sets the first password.
-func (a *auth) setup(password string) error {
+func (a *auth) codePath() string { return filepath.Join(a.dir, "setup-code") }
+
+// setupCode returns the one-time code that setting the first password needs,
+// making it when there is none. `parrier web status` runs in another process,
+// so the code lives in a file and the first one written wins.
+func (a *auth) setupCode() (string, error) {
+	raw, err := os.ReadFile(a.codePath())
+	if errors.Is(err, fs.ErrNotExist) {
+		mine := a.codePath() + "-" + rand.Text()
+		if err := writeSecret(mine, []byte(rand.Text()[:16]+"\n")); err != nil {
+			return "", err
+		}
+		defer os.Remove(mine)
+		if err := os.Link(mine, a.codePath()); err != nil && !errors.Is(err, fs.ErrExist) {
+			// A file system without hard links: the last one written wins.
+			if err := os.Rename(mine, a.codePath()); err != nil {
+				return "", err
+			}
+		}
+		raw, err = os.ReadFile(a.codePath())
+	}
+	code := strings.TrimSpace(string(raw))
+	if err == nil && code == "" {
+		err = errors.New("the setup code file is empty; run `parrier web reset-password`")
+	}
+	return code, err
+}
+
+// setup sets the first password. Only the terminal shows the code, so reaching
+// the dashboard is not enough to own it.
+func (a *auth) setup(password, code string) error {
 	a.setting.Lock()
 	defer a.setting.Unlock()
 	if _, ok, err := a.load(); err != nil {
@@ -97,12 +133,23 @@ func (a *auth) setup(password string) error {
 	} else if ok {
 		return errSetupDone
 	}
-	return a.setPassword(password)
+	want, err := a.setupCode()
+	if err != nil {
+		return err
+	}
+	if subtle.ConstantTimeCompare([]byte(strings.ToUpper(strings.TrimSpace(code))), []byte(want)) != 1 {
+		return errBadCode
+	}
+	if err := a.setPassword(password); err != nil {
+		return err
+	}
+	_ = os.Remove(a.codePath()) // useless from here on: a password is set
+	return nil
 }
 
 // openedLocally reports whether the browser reached the dashboard as
-// localhost. Whoever sets the first password owns the dashboard, so a visitor
-// through the tunnel or another address may not, even right after a reset.
+// localhost. It is a second check behind the setup code: a client can forge the
+// Host header, and a proxy may rewrite it.
 func openedLocally(r *http.Request) bool {
 	if r.Header.Get("CF-Connecting-IP") != "" {
 		return false
@@ -138,8 +185,10 @@ func (a *auth) derive(password string, salt []byte, rounds int) ([]byte, error) 
 	return pbkdf2.Key(sha256.New, password, salt, rounds, 32)
 }
 
+// check compares the password. The attempt counts as failed until it proves
+// right: hashing takes a while, and guesses sent meanwhile must see it.
 func (a *auth) check(client, password string) error {
-	if !a.allowed(client) {
+	if !a.reserve(client) {
 		return errTooMany
 	}
 	f, ok, err := a.load()
@@ -147,7 +196,6 @@ func (a *auth) check(client, password string) error {
 		return err
 	}
 	if !ok || len(password) > maxPassword {
-		a.failed(client)
 		return errBadPassword
 	}
 	got, err := a.derive(password, f.Salt, f.Rounds)
@@ -155,7 +203,6 @@ func (a *auth) check(client, password string) error {
 		return err
 	}
 	if subtle.ConstantTimeCompare(got, f.Hash) != 1 {
-		a.failed(client)
 		return errBadPassword
 	}
 	a.mu.Lock()
@@ -164,7 +211,9 @@ func (a *auth) check(client, password string) error {
 	return nil
 }
 
-func (a *auth) allowed(client string) bool {
+// reserve counts one attempt, or refuses it. A known browser has its own limit
+// and neither fills nor obeys the total, so strangers cannot lock it out.
+func (a *auth) reserve(client string) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	cut, total := a.now().Add(-failWindow), 0
@@ -177,15 +226,47 @@ func (a *auth) allowed(client string) bool {
 			continue
 		}
 		a.fails[c] = at
-		total += len(at)
+		if !strings.HasPrefix(c, devicePrefix) {
+			total += len(at)
+		}
 	}
-	return len(a.fails[client]) < failPerClient && total < failTotal
+	if len(a.fails[client]) >= failPerClient || (total >= failTotal && !strings.HasPrefix(client, devicePrefix)) {
+		return false
+	}
+	a.fails[client] = append(a.fails[client], a.now())
+	return true
 }
 
-func (a *auth) failed(client string) {
-	a.mu.Lock()
-	a.fails[client] = append(a.fails[client], a.now())
-	a.mu.Unlock()
+// devicePrefix marks a known browser among the clients; no address has it.
+const devicePrefix = "device "
+
+func deviceMAC(f passwordFile, id string) string {
+	m := hmac.New(sha256.New, f.Hash)
+	m.Write([]byte(devicePrefix + id))
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+// remember returns the cookie of a browser that has just logged in. It opens
+// nothing. It is signed with the password's hash, so a new password forgets it.
+func (a *auth) remember(secure bool) (*http.Cookie, error) {
+	f, ok, err := a.load()
+	if err != nil || !ok {
+		return nil, errors.Join(err, errBadPassword)
+	}
+	id := rand.Text()
+	return &http.Cookie{Name: deviceCookie, Value: id + "." + deviceMAC(f, id), Path: "/", HttpOnly: true, Secure: secure,
+		SameSite: http.SameSiteStrictMode, MaxAge: int(deviceTTL.Seconds())}, nil
+}
+
+// client is whom the login limit counts: a known browser, else an address.
+func (a *auth) client(r *http.Request) string {
+	if c, err := r.Cookie(deviceCookie); err == nil {
+		id, mac, _ := strings.Cut(c.Value, ".")
+		if f, ok, err := a.load(); err == nil && ok && hmac.Equal([]byte(mac), []byte(deviceMAC(f, id))) {
+			return devicePrefix + id
+		}
+	}
+	return clientKey(r)
 }
 
 // open starts a session and returns its cookie. Only the token's hash is kept.
@@ -232,7 +313,7 @@ func (a *auth) close(r *http.Request) {
 	}
 }
 
-// clientKey is what the login limit counts. cloudflared runs beside the server
+// clientKey is the address the login limit counts. cloudflared runs beside the server
 // and connects over loopback, so only a loopback peer may name another client.
 func clientKey(r *http.Request) string {
 	host, _, err := net.SplitHostPort(r.RemoteAddr)

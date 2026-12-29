@@ -149,6 +149,9 @@ func newCaidoTools(cfg CaidoConfig) ([]tool.InvokableTool, error) {
 		return nil, err
 	}
 	repeat, err := utils.InferTool("proxy_repeat_request", "Replay one captured Caido request with optional field patches (url, params, headers, body, cookies) and return the bounded response. Target bans are enforced on the replay destination; errors are real Caido/network errors, never a fabricated response.", func(ctx context.Context, in *proxyRepeatInput) (string, error) {
+		if err := checkCaidoModifications(in.Modifications); err != nil {
+			return "", err
+		}
 		result, err := client.RepeatRequest(ctx, in.RequestID, in.Modifications, cfg.Check, cfg.ReplayTimeout)
 		if err != nil {
 			return "", err
@@ -200,6 +203,23 @@ func newCaidoTools(cfg CaidoConfig) ([]tool.InvokableTool, error) {
 		return nil, err
 	}
 	return []tool.InvokableTool{status, list, view, repeat, scope, sitemap, sitemapEntry}, nil
+}
+
+func checkCaidoModifications(m caido.Modifications) error {
+	values := []string{m.URL}
+	if m.Body != nil {
+		values = append(values, *m.Body)
+	}
+	for k, v := range m.Params {
+		values = append(values, k, v)
+	}
+	for k, v := range m.Headers {
+		values = append(values, k, v)
+	}
+	for k, v := range m.Cookies {
+		values = append(values, k, v)
+	}
+	return CheckTargetVisible(values...)
 }
 
 func withSuccess(payload map[string]any) map[string]any {

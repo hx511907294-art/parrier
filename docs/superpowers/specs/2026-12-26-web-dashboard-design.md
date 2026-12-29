@@ -235,14 +235,17 @@ A dense, calm operator console for a security researcher.
 
 - The container listens on port 8787. Compose publishes it on
   `${PARRIER_WEB_BIND:-127.0.0.1}`.
-- **Setup:** the first visit sets the password, with no code to copy (the
-  owner's choice, 2026-12-26). It is accepted only when the dashboard is opened
-  as `localhost`, never through the tunnel, a proxy or a network address. That
-  check trusts the `Host` header, so set the password before publishing the port
-  on a network. `parrier web reset-password` forgets the password.
+- **Setup:** the first visit sets the password. It takes a one-time code that only
+  the terminal and the service log show (since 2026-12-28; there was none before),
+  and a dashboard opened as `localhost`. The `localhost` check alone trusts the
+  `Host` header, which a client can forge and a proxy may rewrite.
+  `parrier web reset-password` forgets the password and makes a new code.
 - **Login:** the password is stored as PBKDF2-SHA256. Login returns an
   `HttpOnly`, `SameSite=Strict` session cookie, `Secure` over HTTPS. Sessions
-  live in memory. Failed attempts are limited per client address and in total.
+  live in memory. Failed attempts are limited per client address and in total,
+  counted before the password is hashed so that parallel guesses share the limit.
+  Login also leaves a signed `parrier_device` cookie, which opens nothing: that
+  browser has its own limit and ignores the total. A new password voids it.
 - **Cloudflare Tunnel:** started from the settings page, and only once a password
   exists. A quick tunnel needs no account. A named tunnel takes a token and its
   public hostname. The dashboard runs `cloudflared` and stops it with itself.
@@ -260,7 +263,8 @@ A dense, calm operator console for a security researcher.
 - A strict `Content-Security-Policy` allows only the dashboard's own files;
   Next's inline scripts are allowed by hash.
 - Run names in routes are single path segments, and report files are opened
-  inside the run directory only (`os.Root`).
+  inside the run directory only (`os.Root`). To-do files are written by the
+  sandbox: only regular files of up to 1 MiB are read, and never waited for.
 
 ### Shipping
 

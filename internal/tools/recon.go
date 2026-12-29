@@ -96,6 +96,9 @@ func reconDo(ctx context.Context, checker *policy.Checker, client *http.Client, 
 			return 0, nil, nil, false, fmt.Errorf("the URL targets a restricted host or domain")
 		}
 	}
+	if err := CheckTargetVisible(rawURL, contentType); err != nil {
+		return 0, nil, nil, false, err
+	}
 	reqCtx, cancel := context.WithTimeout(ctx, reconRequestTimeout)
 	defer cancel()
 	req, rerr := http.NewRequestWithContext(reqCtx, method, rawURL, body)

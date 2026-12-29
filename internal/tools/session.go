@@ -347,6 +347,9 @@ func newSessionTools(cfg Config) ([]tool.InvokableTool, error) {
 		return nil, err
 	}
 	banned := func(text string) error {
+		if err := CheckTargetVisible(text); err != nil {
+			return err
+		}
 		if cfg.Checker != nil {
 			if v := cfg.Checker.CheckCommand(text); v != nil && v.Banned && !v.Exempt {
 				return fmt.Errorf("the text targets a restricted host or domain and was not used")

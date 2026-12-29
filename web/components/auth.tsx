@@ -11,6 +11,7 @@ import { ErrorText, Input, useAction } from "./ui";
 export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => void }) {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
+  const [code, setCode] = useState("");
   const [mismatch, setMismatch] = useState(false);
   const action = useAction();
   const form = useReveal<HTMLFormElement>();
@@ -24,7 +25,7 @@ export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => vo
           e.preventDefault();
           if (setup && password !== again) return setMismatch(true);
           setMismatch(false);
-          if (await action.run(() => api("POST", setup ? "/setup" : "/login", { password }))) onDone();
+          if (await action.run(() => api("POST", setup ? "/setup" : "/login", setup ? { password, code } : { password }))) onDone();
         }}
       >
         <div data-reveal>
@@ -35,11 +36,23 @@ export function AuthScreen({ setup, onDone }: { setup: boolean; onDone: () => vo
           {setup && <p className="mt-1 text-kumo-subtle">You will use it to log in from any device.</p>}
         </div>
         <div data-reveal className="grid gap-5">
+          {setup && (
+            <Input
+              label="Setup code"
+              mono
+              required
+              autoFocus
+              autoComplete="off"
+              hint="The terminal shows it. Run parrier web status on the machine that hosts the dashboard to see it again."
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+            />
+          )}
           <Input
             label="Password"
             type="password"
             required
-            autoFocus
+            autoFocus={!setup}
             minLength={setup ? 12 : undefined}
             autoComplete={setup ? "new-password" : "current-password"}
             hint={setup ? "At least 12 characters. Whoever has it can start scans from this machine." : undefined}

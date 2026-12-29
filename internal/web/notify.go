@@ -184,11 +184,14 @@ func (n *notifier) all() []Notice {
 	return out
 }
 
-func (n *notifier) markRead() {
+// markRead marks one run's notices as read, or all of them for "".
+func (n *notifier) markRead(run string) {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 	for i := range n.list {
-		n.list[i].Read = true
+		if run == "" || n.list[i].Run == run {
+			n.list[i].Read = true
+		}
 	}
 	_ = writeJSON(n.listPath(), n.list)
 }

@@ -175,7 +175,7 @@ COPY --from=caido /out/ /usr/local/bin/
 RUN set -eu; \
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
         -keyout /app/certs/ca.key -out /app/certs/ca.crt \
-        -subj "/CN=Parrier Proxy CA/O=Parrier" \
+        -subj "/CN=Local Proxy CA/O=Local Proxy" \
         -addext "basicConstraints=critical,CA:TRUE" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" >/dev/null 2>&1; \
     openssl pkcs12 -export -in /app/certs/ca.crt -inkey /app/certs/ca.key \

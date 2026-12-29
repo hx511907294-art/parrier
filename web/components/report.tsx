@@ -2,13 +2,14 @@
 
 import { Button, DropdownMenu, Empty } from "@cloudflare/kumo";
 import { DownloadSimple, FileText, Printer } from "@phosphor-icons/react";
-import { Children, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Children, useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import Markdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import remarkMdx from "remark-mdx";
 import { api, errorText, runPath, severityRank, type Run } from "@/lib/api";
 import type { Finding } from "@/lib/run";
 import { safeLink, safeMdx, usesMdx } from "@/lib/mdx";
+import { Code } from "./code";
 import { ErrorText, Select, Severity, severityColor, Skeleton } from "./ui";
 
 type Props = { children?: ReactNode; type?: string; title?: string; level?: string; id?: string; severity?: string; cvss?: string; endpoint?: string };
@@ -25,6 +26,11 @@ const parts = {
     ) : (
       <>{children}</>
     );
+  },
+  // A fenced or indented block arrives as <pre><code class="language-x">.
+  pre: ({ children }) => {
+    const { className, children: body } = (children as ReactElement<{ className?: string; children?: ReactNode }>).props;
+    return <Code text={String(body ?? "").replace(/\n$/, "")} lang={/language-([\w-]+)/.exec(className ?? "")?.[1]} />;
   },
   img: ({ alt }) => <em>[image{alt ? `: ${alt}` : ""}]</em>, // loading one would call out from the operator's browser
   table: ({ children }) => (

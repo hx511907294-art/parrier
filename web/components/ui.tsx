@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  Badge, Banner, Button, Checkbox, Input as KInput, InputArea, LayerCard, LayerDialog, Radio, Select as KSelect, Switch,
+  Badge, Banner, Button, Input as KInput, InputArea, LayerCard, LayerDialog, Radio, Select as KSelect, Switch,
 } from "@cloudflare/kumo";
 import { Check as Tick, Copy, WarningCircle } from "@phosphor-icons/react";
 import { useCallback, useState, type ComponentProps, type InputHTMLAttributes, type ReactNode } from "react";
@@ -132,16 +132,6 @@ export function Toggle({ label, hint, checked, onChange, disabled }: { label: st
       </div>
       <Switch variant="neutral" aria-label={label} checked={checked} disabled={disabled} onCheckedChange={onChange} />
     </div>
-  );
-}
-
-export function Checks({ legend, options, value, onChange }: { legend: string; options: Option[]; value: string[]; onChange: (v: string[]) => void }) {
-  return (
-    <Checkbox.Group legend={legend} value={value} onValueChange={onChange}>
-      {options.map((o) => (
-        <Checkbox.Item key={o.value} value={o.value} label={o.label} />
-      ))}
-    </Checkbox.Group>
   );
 }
 

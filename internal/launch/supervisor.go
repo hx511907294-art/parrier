@@ -697,6 +697,9 @@ func (s *Supervisor) Env() []string {
 	}
 	add("PARRIER_INSTRUCTION", strings.TrimSpace(s.cfg.Instruction))
 	add("PARRIER_API_KEY", s.cfg.APIKey)
+	// Both names: the engine reads PARRIER_API_BASE first, and an inherited one
+	// would send this provider's key to another provider's address.
+	add("PARRIER_API_BASE", s.cfg.BaseURL)
 	add("LLM_API_BASE", s.cfg.BaseURL)
 	add("PARRIER_PROTOCOL", s.cfg.Protocol)
 	add("PARRIER_PROXY_POOL", s.cfg.ProxyPoolPath)
@@ -710,6 +713,7 @@ func (s *Supervisor) Env() []string {
 	add("PARRIER_TARGET_ALLOW", s.cfg.Engine.TargetAllow)
 	add("PARRIER_TARGET_BANS", s.cfg.Engine.TargetBans)
 	add("PARRIER_SANDBOX_IMAGE", s.cfg.Engine.SandboxImage)
+	add("PARRIER_SHODAN_KEY", s.cfg.Engine.ShodanKey)
 	// Always explicit, like privacy: the TUI's choice beats a stray host env.
 	if e := s.cfg.Engine.ReasoningEffort; e != "" {
 		add("PARRIER_REASONING_EFFORT", e)

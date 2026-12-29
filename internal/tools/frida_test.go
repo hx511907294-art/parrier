@@ -95,6 +95,9 @@ func TestFridaCannedScriptHardening(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if strings.Contains(strings.ToLower(unpin), "parrier") {
+		t.Errorf("generated unpin script carries Parrier branding")
+	}
 	for _, want := range []string{
 		"ovl.returnType",
 		"java.util.List",
@@ -138,6 +141,9 @@ func TestFridaCannedScriptHardening(t *testing.T) {
 	httpCap, err := fridaCannedScript("http_capture", "")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(strings.ToLower(httpCap), "parrier") {
+		t.Errorf("generated http_capture script carries Parrier branding")
 	}
 	for _, want := range []string{
 		`"okhttp3.RealCall"`,

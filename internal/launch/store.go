@@ -86,6 +86,8 @@ type EngineSettings struct {
 	// ReasoningEffort is the model's thinking effort: "" (auto), none, low,
 	// medium, high, max — PARRIER_REASONING_EFFORT.
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+	// ShodanKey is a secret, like Profile.APIKey — PARRIER_SHODAN_KEY.
+	ShodanKey string `json:"shodan_key,omitempty"`
 }
 
 // Store is a fixed path, so tests can point it at a temp dir and the

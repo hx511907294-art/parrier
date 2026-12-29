@@ -307,6 +307,16 @@ func (p *Pool) TestAll(ctx context.Context, testURL string) error {
 	return nil
 }
 
+// Test checks one entry and persists its health state.
+func (p *Pool) Test(ctx context.Context, id, testURL string) error {
+	for _, e := range p.Entries() {
+		if e.ID == id {
+			return p.testOne(ctx, id, testURL)
+		}
+	}
+	return fmt.Errorf("unknown proxy id %q", id)
+}
+
 func (p *Pool) testOne(ctx context.Context, id, testURL string) error {
 	p.mu.Lock()
 	var raw string
