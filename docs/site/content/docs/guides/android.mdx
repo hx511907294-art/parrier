@@ -3,8 +3,6 @@ title: Android
 description: Test Android apps statically from an APK, or dynamically on a rooted device with Frida and Caido.
 ---
 
-import { Steps, Tabs, TabItem, Aside } from '@astrojs/starlight/components';
-
 Parrier tests Android apps two ways. Give it an **APK** for static analysis (copy it into `~/.parrier/targets` first), or an
 **installed package** on a device for dynamic testing with Frida hooks and traffic
 capture.
@@ -23,18 +21,18 @@ your host**, so any device or emulator `adb devices` shows is usable.
 
 1. **Expose the host adb server to containers.**
 
-   <Tabs>
-   <TabItem label="Docker Desktop">
+   <Tabs items={['Docker Desktop', 'Linux']}>
+   <Tab value="Docker Desktop">
    Nothing to do. Containers reach the host's default adb server at
    `host.docker.internal:5037`.
-   </TabItem>
-   <TabItem label="Linux">
+   </Tab>
+   <Tab value="Linux">
    The default server only listens on `127.0.0.1`. Restart it on all interfaces:
 
    ```bash
    adb kill-server && adb -a start-server
    ```
-   </TabItem>
+   </Tab>
    </Tabs>
 
 2. **Check that Parrier sees the device.**
@@ -59,13 +57,13 @@ your host**, so any device or emulator `adb devices` shows is usable.
 
 </Steps>
 
-<Aside type="danger" title="adb has no authentication">
+<Callout type="error" title="adb has no authentication">
 `adb -a` listens on every interface, and anyone who can reach port 5037 controls every
 attached device. Firewall the port to the Docker bridge, or set
 `PARRIER_ADB_SERVER_SOCKET` (format `tcp:<host>:<port>`, default
 `tcp:host.docker.internal:5037`) to an address you control. An Android run's sandbox can
 also issue any adb command against your host server.
-</Aside>
+</Callout>
 
 ## Agent tools
 

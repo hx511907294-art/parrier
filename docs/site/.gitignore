@@ -1,35 +1,29 @@
 # build output
-dist/
-# generated types
-.astro/
+/out/
+/.next/
+.source
+next-env.d.ts
+*.tsbuildinfo
 
 # dependencies
 node_modules/
 
 # logs
 npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-
 
 # environment variables
-.env
-.env.production
+.env*
 
-# macOS-specific files
 .DS_Store
+.vercel
+
 # generated from docs/*.md by scripts/sync-docs.mjs
-src/content/docs/guides/container-runtime.md
-src/content/docs/guides/mcp-servers.md
-src/content/docs/guides/privacy-gateway.md
-src/content/docs/reference/events.md
-src/content/docs/reference/runtime.md
-src/assets/brand/
+content/docs/guides/container-runtime.md
+content/docs/guides/mcp-servers.md
+content/docs/guides/privacy-gateway.md
+content/docs/reference/events.md
+content/docs/reference/runtime.md
+# copied by scripts/sync-docs.mjs from assets/ and install/
+public/brand/
 public/install.sh
 public/install.ps1
-
-# vercel cli
-.vercel/
-
-.vercel

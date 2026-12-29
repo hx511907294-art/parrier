@@ -3,8 +3,6 @@ title: Console
 description: The interactive console, its command palette and the keys for steering a live run.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
 `parrier chat` opens the console, and the console is where you set Parrier up and drive
 it: models, keys, prices, scope, privacy and limits are panels here, and a live run can
 be steered, paused and answered from the same screen. Environment variables are only
@@ -168,9 +166,9 @@ instruction and <kbd>d</kbd> opens its folder.
 When a run finishes, press <kbd>e</kbd> to extend it, <kbd>n</kbd> for a new run,
 <kbd>v</kbd> for its artifacts, or <kbd>q</kbd> to quit.
 
-<Aside type="caution">
+<Callout type="warn">
 The console and its runs share one container. Quitting the console with
 <kbd>Ctrl</kbd>+<kbd>C</kbd> or `/quit` ends any run still going. Use
 <kbd>Ctrl</kbd>+<kbd>W</kbd> to start more runs side by side instead, and pick up an
 interrupted run with `parrier --resume <run-name>`.
-</Aside>
+</Callout>

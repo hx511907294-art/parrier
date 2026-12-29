@@ -3,8 +3,6 @@ title: Configuration
 description: Parrier's settings as environment variables or a config file, grouped by what they control.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
 Most people never need this page. In the console, `/model` and `/settings` set
 everything below and save it between sessions; see [Console](/guides/console/) and
 [Models and providers](/start/models/).
@@ -141,7 +139,7 @@ See [Scope and safety](/guides/safety/).
 | `PARRIER_DEVICE_ADDR` | Devices in `adb tcpip` mode, comma-separated |
 | `PARRIER_CAIDO_SIDECAR_PORT` | Pin the per-run Caido sidecar's port |
 
-<Aside>
+<Callout>
 This page lists the settings operators reach for. Every option, with its default, is
 defined in `internal/config/config.go`.
-</Aside>
+</Callout>

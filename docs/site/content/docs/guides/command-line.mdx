@@ -3,8 +3,6 @@ title: Command line
 description: Run Parrier headless from a script or CI, and the flags and subcommands it accepts.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
 Anything after `parrier` is passed to the engine in its container. From a source
 checkout, `./parrier.sh` (or `./parrier.ps1`) does the same. With `-t`, Parrier runs one scan
 headless and exits. A bare `parrier` with no arguments stops with `-t <target> is
@@ -20,12 +18,12 @@ parrier apk /targets/app.apk --max-budget 0
 parrier --resume <run-name>
 ```
 
-<Aside type="caution">
+<Callout type="warn">
 Every scan mode has a default spend cap, and a cap needs model prices. Without
 `PARRIER_PRICE_INPUT_PER_MTOK`, `PARRIER_PRICE_CACHED_INPUT_PER_MTOK` and
 `PARRIER_PRICE_OUTPUT_PER_MTOK`, a headless run stops with a configuration error
 unless you pass `--max-budget 0`. Set the three prices to keep a real cap.
-</Aside>
+</Callout>
 
 ## Flags
 
@@ -85,8 +83,8 @@ Parrier runs in a container, so paths are the container's view of your folders:
 So an APK copied to `~/.parrier/targets/app.apk` is the target `/targets/app.apk`, and
 a run is resumed by its folder name.
 
-<Aside type="caution">
+<Callout type="warn">
 A headless run has nobody to answer approvals, so it runs in `auto` mode unless you set
 `PARRIER_APPROVAL_POLICY`. Destructive commands are refused either way. Set your
 [scope](/guides/safety/) before scripting scans.
-</Aside>
+</Callout>

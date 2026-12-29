@@ -1,0 +1,299 @@
+@import 'tailwindcss';
+@import 'fumadocs-ui/css/neutral.css';
+@import 'fumadocs-ui/css/preset.css';
+
+/*
+ * Parrier brand: the mark is a bone blade parrying a strike-red beam on black.
+ * Near-black #0d0d0d, warm off-white #F0EDE5, one red #FF4B3E, warm greys.
+ * In light mode red text is darkened to #C2301F so it passes 4.5:1; filled
+ * buttons keep #FF4B3E with near-black text in both themes.
+ */
+/* static: the callout colours are only read from inline styles, so Tailwind would drop them. */
+@theme static {
+  --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-display: 'Inter Tight Variable', 'Inter Variable', ui-sans-serif, sans-serif;
+
+  --color-strike: #ff4b3e;
+
+  --color-fd-background: #f7f5ef;
+  --color-fd-foreground: #0d0d0d;
+  --color-fd-muted: #efece4;
+  --color-fd-muted-foreground: #5f5b54;
+  --color-fd-popover: #fbfaf6;
+  --color-fd-popover-foreground: #0d0d0d;
+  --color-fd-card: #fbfaf6;
+  --color-fd-card-foreground: #0d0d0d;
+  --color-fd-border: #e0dbd0;
+  --color-fd-primary: #c2301f;
+  --color-fd-primary-foreground: #fbfaf6;
+  --color-fd-secondary: #efece4;
+  --color-fd-secondary-foreground: #0d0d0d;
+  --color-fd-accent: #ebe7de;
+  --color-fd-accent-foreground: #0d0d0d;
+  --color-fd-ring: #c2301f;
+  --color-fd-info: #5f5b54;
+  --color-fd-warning: #c2301f;
+  --color-fd-error: #a3231a;
+  --color-fd-idea: #5f5b54;
+}
+
+.dark {
+  --color-fd-background: #0d0d0d;
+  --color-fd-foreground: #f0ede5;
+  --color-fd-muted: #1a1917;
+  --color-fd-muted-foreground: #a29d94;
+  --color-fd-popover: #141413;
+  --color-fd-popover-foreground: #f0ede5;
+  --color-fd-card: #141413;
+  --color-fd-card-foreground: #f0ede5;
+  --color-fd-border: #2a2825;
+  --color-fd-primary: #ff4b3e;
+  --color-fd-primary-foreground: #0d0d0d;
+  --color-fd-secondary: #1a1917;
+  --color-fd-secondary-foreground: #f0ede5;
+  --color-fd-accent: #201f1c;
+  --color-fd-accent-foreground: #f0ede5;
+  --color-fd-ring: #ff4b3e;
+  --color-fd-info: #a29d94;
+  --color-fd-warning: #ff4b3e;
+  --color-fd-error: #ff6b60;
+  --color-fd-idea: #a29d94;
+}
+
+/* neutral.css gives the dark sidebar its own greys; keep it on the brand ones. */
+.dark #nd-sidebar {
+  --color-fd-muted: #1a1917;
+  --color-fd-secondary: #201f1c;
+  --color-fd-muted-foreground: #a29d94;
+}
+
+html { scrollbar-gutter: stable; }
+html > body[data-scroll-locked] {
+  margin-right: 0 !important;
+  --removed-body-scroll-bar-size: 0px !important;
+}
+::selection { background: color-mix(in srgb, var(--color-strike) 30%, transparent); }
+
+h1, h2, h3, h4, .wordmark { font-family: var(--font-display); letter-spacing: -0.02em; }
+
+:focus-visible { outline: 2px solid var(--color-fd-ring); outline-offset: 2px; }
+
+/* The wordmark: the mark in the theme's colours, then the name in lowercase. */
+.wordmark { display: inline-flex; align-items: center; gap: 0.55rem; font-size: 1.15rem; font-weight: 700; }
+.mark-on-light { display: none; }
+html:not(.dark) .mark-on-light { display: block; }
+html:not(.dark) .mark-on-dark { display: none; }
+
+/* Keep long code lines clear of the copy button. */
+figure.shiki > [style*='--padding-right'] { margin-inline-end: 2.75rem; }
+
+/* Doc pages. */
+.prose a:not([data-card]) {
+  text-decoration-color: color-mix(in srgb, var(--color-fd-primary) 45%, transparent);
+  text-underline-offset: 0.2em;
+}
+.prose a:not([data-card]):hover { text-decoration-color: var(--color-fd-primary); }
+.prose kbd {
+  padding: 0.1em 0.4em;
+  border: 1px solid var(--color-fd-border);
+  border-bottom-width: 2px;
+  border-radius: 0.3rem;
+  background: var(--color-fd-card);
+  font: 500 0.8em var(--font-mono);
+}
+.prose details {
+  margin-block: 1.25rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.6rem;
+  background: var(--color-fd-card);
+}
+.prose summary { cursor: pointer; font-weight: 600; }
+.prose details[open] summary { margin-bottom: 0.5rem; }
+
+/* Current page in the sidebar: a strike bar, not a filled pill. */
+#nd-sidebar a[data-active='true'] {
+  background: color-mix(in srgb, var(--color-strike) 10%, transparent);
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+
+/* <Steps> wraps an ordered list: numbered circles joined by a rule. */
+.prose .steps > ol { list-style: none; padding-inline-start: 0; counter-reset: step; }
+.prose .steps > ol > li {
+  position: relative;
+  margin: 0;
+  padding: 0 0 1.5rem 2.75rem;
+  counter-increment: step;
+}
+.prose .steps > ol > li::before {
+  content: counter(step);
+  position: absolute;
+  inset-inline-start: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 999px;
+  background: var(--color-fd-card);
+  font: 600 0.8rem/1 var(--font-mono);
+  color: var(--color-fd-primary);
+}
+.prose .steps > ol > li::after {
+  content: '';
+  position: absolute;
+  inset-inline-start: calc(0.875rem - 0.5px);
+  top: 2.1rem;
+  bottom: 0.35rem;
+  width: 1px;
+  background: var(--color-fd-border);
+}
+.prose .steps > ol > li:last-child { padding-bottom: 0; }
+.prose .steps > ol > li:last-child::after { display: none; }
+.prose .steps > ol > li > p:first-child { margin-top: 0.1rem; }
+
+/* <FileTree> wraps a nested list of paths and notes. */
+.prose .file-tree {
+  margin-block: 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.6rem;
+  background: var(--color-fd-card);
+  font: 0.85rem/1.7 var(--font-mono);
+}
+.prose .file-tree ul { list-style: none; margin: 0; padding-inline-start: 1.25rem; }
+.prose .file-tree > ul { padding-inline-start: 0; }
+.prose .file-tree li { margin: 0; padding: 0; }
+.prose .file-tree li > ul { border-inline-start: 1px solid var(--color-fd-border); margin-inline-start: 0.35rem; }
+.prose .file-tree code { padding: 0; border: 0; background: none; font-size: inherit; }
+
+/* Home page. */
+.home { width: 100%; max-width: 74rem; margin-inline: auto; padding: 0 1.25rem; overflow-x: clip; }
+.home section { margin-block: clamp(4rem, 9vw, 7rem); }
+.home h2 {
+  font-size: clamp(1.7rem, 3.2vw, 2.4rem);
+  font-weight: 700;
+  line-height: 1.12;
+  text-wrap: balance;
+}
+.home p { text-wrap: pretty; }
+
+.home-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 2rem;
+  margin-top: clamp(1.5rem, 4vw, 3rem) !important;
+}
+.home-hero h1 {
+  font-size: clamp(2.4rem, 5vw, 4.1rem);
+  font-weight: 750;
+  line-height: 1.04;
+  letter-spacing: -0.03em;
+  text-wrap: balance;
+}
+.home-hero .lede {
+  max-width: 34rem;
+  margin-top: 1.5rem;
+  font-size: clamp(1.05rem, 1.6vw, 1.2rem);
+  line-height: 1.6;
+  color: var(--color-fd-muted-foreground);
+}
+.home-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 2rem; }
+
+/* She sits in front of the logo's parry stroke. */
+.home-mascot { position: relative; isolation: isolate; }
+.home-mascot img { display: block; width: 100%; max-width: 33rem; height: auto; margin-inline: auto; }
+.home-mascot .slash {
+  position: absolute;
+  z-index: -1;
+  inset: 26% auto auto -14%;
+  width: 117%;
+  height: 46%;
+  color: var(--color-strike);
+  clip-path: inset(-5% 0 -5% 0);
+  animation: parry 700ms cubic-bezier(0.2, 0.8, 0.2, 1) 150ms backwards;
+}
+@keyframes parry { from { clip-path: inset(-5% 100% -5% 0); } }
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.7rem 1.25rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.6rem;
+  font-weight: 600;
+  transition: background-color 150ms, border-color 150ms;
+}
+.btn:hover { background: var(--color-fd-accent); }
+.btn-primary { border-color: var(--color-strike); background: var(--color-strike); color: #0d0d0d; }
+.btn-primary:hover { background: #ff6b60; border-color: #ff6b60; }
+
+.home-install { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 1.5rem 3.5rem; }
+.home-install > * { min-width: 0; }
+.home-install figure { margin-block: 0; }
+.home-install p { line-height: 1.6; color: var(--color-fd-muted-foreground); }
+.home-install h2 + p { margin-top: 0.9rem; }
+.home-install p code {
+  padding: 0.1em 0.35em;
+  border-radius: 0.3rem;
+  background: var(--color-fd-muted);
+  font: 0.85em var(--font-mono);
+  color: var(--color-fd-foreground);
+}
+
+/* Copy beside a screenshot; .flip swaps the sides. */
+.home-show { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); align-items: center; gap: 1.75rem 3.5rem; }
+.home-show.flip { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.home-show.flip .copy { order: 1; }
+.home-show p { margin-block: 1rem 1.25rem; line-height: 1.65; color: var(--color-fd-muted-foreground); }
+.home-show a { font-weight: 600; color: var(--color-fd-primary); text-decoration: underline; text-underline-offset: 0.25em; text-decoration-thickness: 1px; }
+.home-show a:hover { text-decoration-thickness: 2px; }
+.home-show img { width: 100%; height: auto; border: 1px solid var(--color-fd-border); border-radius: 0.7rem; }
+
+.home-more { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr); gap: 1.5rem 3.5rem; }
+.home-more dl > div {
+  display: grid;
+  grid-template-columns: 11rem minmax(0, 1fr);
+  gap: 0.25rem 1.5rem;
+  padding-block: 1.1rem;
+  border-top: 1px solid var(--color-fd-border);
+}
+.home-more dl > div:last-child { border-bottom: 1px solid var(--color-fd-border); }
+.home-more dt { font-weight: 650; }
+.home-more dd { line-height: 1.55; color: var(--color-fd-muted-foreground); }
+
+.home-next ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 1.75rem 2.5rem; margin-top: 1.75rem; }
+.home-next a { display: flex; flex-direction: column; gap: 0.25rem; }
+.home-next .title { font-size: 1.1rem; font-weight: 650; }
+.home-next a:hover .title { color: var(--color-fd-primary); text-decoration: underline; text-underline-offset: 0.25em; }
+.home-next .text { font-size: 0.95rem; color: var(--color-fd-muted-foreground); }
+
+.home-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  margin-block: 5rem 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--color-fd-border);
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+}
+.home-footer a:hover { color: var(--color-fd-foreground); }
+
+@media (max-width: 56rem) {
+  .home-hero, .home-install, .home-show, .home-show.flip, .home-more { grid-template-columns: minmax(0, 1fr); }
+  .home-show.flip .copy { order: 0; }
+  .home-mascot img { max-width: 24rem; }
+}
+@media (max-width: 34rem) {
+  .home-more dl > div { grid-template-columns: minmax(0, 1fr); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .btn { transition: none; }
+  .home-mascot .slash { animation: none; }
+}

@@ -1,0 +1,23 @@
+{
+  "title": "Parrier",
+  "pages": [
+    "---Start---",
+    "./start/quick-start",
+    "./start/models",
+    "./start/how-it-works",
+    "---Guides---",
+    "./guides/console",
+    "./guides/command-line",
+    "./guides/android",
+    "./guides/proxy-pool",
+    "./guides/mcp-servers",
+    "./guides/safety",
+    "./guides/container-runtime",
+    "./guides/privacy-gateway",
+    "---Reference---",
+    "./reference/configuration",
+    "./reference/output",
+    "./reference/events",
+    "./reference/runtime"
+  ]
+}

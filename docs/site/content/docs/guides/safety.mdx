@@ -3,12 +3,10 @@ title: Scope and safety
 description: What Parrier refuses, how to fence a scan to your scope, and where the container boundary stops protecting you.
 ---
 
-import { Aside } from '@astrojs/starlight/components';
-
-<Aside type="caution" title="Authorization is on you">
+<Callout type="warn" title="Authorization is on you">
 Parrier sends real attack traffic. Use it only against systems you own or have written
 permission to test, and set your scope before every engagement.
-</Aside>
+</Callout>
 
 ## What is always refused
 
@@ -53,10 +51,10 @@ A banned target is refused before the run starts. During the run, HTTP requests 
 probes check the URL, and shell commands are checked for URLs and for hosts passed to
 known network tools.
 
-<Aside type="caution" title="Bans are by name">
+<Callout type="warn" title="Bans are by name">
 IP addresses are never banned. A banned host can still be reached through its IP, so
 list hosts by name and keep IP targets out of scripts you have not reviewed.
-</Aside>
+</Callout>
 
 ## Approvals
 

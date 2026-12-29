@@ -3,8 +3,6 @@ title: Run output
 description: What a finished run leaves on disk, and how to resume or extend it.
 ---
 
-import { FileTree } from '@astrojs/starlight/components';
-
 Each run writes one directory under `~/.parrier/runs/` (`parrier_runs/` in a source
 checkout). Console runs are named `tui-<target>-<hex>`, extensions
 `<previous run>-extended-<hex>`, and headless runs `pentest_<hex>` unless you pass

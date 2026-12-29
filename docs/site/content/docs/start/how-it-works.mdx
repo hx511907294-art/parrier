@@ -3,8 +3,6 @@ title: How it works
 description: The lead agent, its workers, approvals, and the evidence bar a finding has to clear.
 ---
 
-import { Steps, Aside, FileTree } from '@astrojs/starlight/components';
-
 A Parrier run is one **lead agent** directing a team of **workers**. The lead plans
 the engagement and decides what to test next. Workers do the testing, each with a
 narrow role and its own turn budget. Every command they run executes in a disposable
@@ -89,7 +87,7 @@ to `events.ndjson`. Resume an interrupted run with:
 parrier --resume <run-name>
 ```
 
-<Aside>
+<Callout>
 The internals, including what is durable and what `--resume` can recover, are in
 [Runtime architecture](/reference/runtime/).
-</Aside>
+</Callout>
