@@ -189,7 +189,11 @@ func (b *bench) ok(method, path string, body any, into any) {
 // signIn sets the password and adds a provider.
 func (b *bench) signIn() {
 	b.t.Helper()
-	w := b.do("POST", "/api/setup", map[string]string{"password": testPassword})
+	code, err := b.s.auth.setupCode()
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	w := b.do("POST", "/api/setup", map[string]string{"password": testPassword, "code": code})
 	if w.Code != http.StatusOK {
 		b.t.Fatalf("setup = %d %s", w.Code, w.Body)
 	}
@@ -236,7 +240,11 @@ func TestEveryRouteNeedsASession(t *testing.T) {
 
 func TestSetupIsLocalAndHappensOnce(t *testing.T) {
 	b := newBench(t, 1)
-	first := map[string]string{"password": testPassword}
+	code, err := b.s.auth.setupCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := map[string]string{"password": testPassword, "code": code}
 	for name, edit := range map[string]func(*http.Request){
 		"network address": func(r *http.Request) { r.Host = "192.168.0.10:8787" },
 		"tunnel":          func(r *http.Request) { r.Header.Set("CF-Connecting-IP", "203.0.113.9") },
@@ -246,7 +254,7 @@ func TestSetupIsLocalAndHappensOnce(t *testing.T) {
 			t.Fatalf("setup through a %s = %d", name, w.Code)
 		}
 	}
-	if w := b.do("POST", "/api/setup", map[string]string{"password": "short"}); w.Code != http.StatusBadRequest {
+	if w := b.do("POST", "/api/setup", map[string]string{"password": "short", "code": code}); w.Code != http.StatusBadRequest {
 		t.Fatalf("setup with a weak password = %d", w.Code)
 	}
 	b.signIn()
@@ -787,5 +795,134 @@ func TestTodosListEveryAgent(t *testing.T) {
 	}
 	if w := b.do("GET", "/api/runs/nope/todos", nil); w.Code != http.StatusNotFound {
 		t.Errorf("unknown run = %d", w.Code)
+	}
+}
+
+func TestReadingOneRunLeavesTheOthersUnread(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	b.s.notify.add(Notice{Kind: kindDied, Run: "a"})
+	b.s.notify.add(Notice{Kind: kindDied, Run: "b"})
+	unread := func() (runs []string) {
+		for _, n := range b.s.notify.all() {
+			if !n.Read {
+				runs = append(runs, n.Run)
+			}
+		}
+		return runs
+	}
+	b.ok("POST", "/api/notifications/read", map[string]string{"run": "a"}, nil)
+	if got := unread(); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("after reading a: unread %v", got)
+	}
+	b.ok("POST", "/api/notifications/read", map[string]string{}, nil)
+	if got := unread(); len(got) != 0 {
+		t.Errorf("after reading all: unread %v", got)
+	}
+}
+
+func TestShodanKey(t *testing.T) {
+	const key = "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
+	b := newBench(t, 1)
+	b.signIn()
+	engine := func(k string) map[string]any {
+		return map[string]any{"posture": "balanced", "privacy": false, "shodan_key": k}
+	}
+	b.ok("PUT", "/api/settings/engine", engine(key), nil)
+	if body := b.do("GET", "/api/settings", nil).Body.String(); strings.Contains(body, key) || !strings.Contains(body, `"shodan_key":"saved"`) {
+		t.Error("the settings return the Shodan key, or hide that one is saved")
+	}
+	b.ok("PUT", "/api/settings/engine", engine(maskedSecret), nil)
+	f, _ := b.s.store.Load()
+	if f.ShodanKey != key {
+		t.Fatalf("sending the mask back changed the key to %q", f.ShodanKey)
+	}
+	if env := launch.NewSupervisor(launch.RunConfig{Engine: f.EngineSettings}).Env(); !slices.Contains(env, "PARRIER_SHODAN_KEY="+key) {
+		t.Error("the engine does not get the key")
+	}
+	if w := b.do("PUT", "/api/settings/engine", engine("not a key?&x=1")); w.Code != http.StatusBadRequest {
+		t.Errorf("a malformed key = %d", w.Code)
+	}
+
+	code := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api-info" || r.URL.Query().Get("key") != key {
+			t.Errorf("asked %s", r.URL)
+		}
+		w.WriteHeader(code)
+		_, _ = w.Write([]byte(`{"plan":"dev","query_credits":97,"scan_credits":100}`))
+	}))
+	b.s.shodanBase = srv.URL
+	var got struct {
+		Plan    string
+		Credits int `json:"query_credits"`
+	}
+	b.ok("POST", "/api/settings/shodan/test", map[string]any{}, &got)
+	if got.Plan != "dev" || got.Credits != 97 {
+		t.Errorf("test = %+v", got)
+	}
+	code = http.StatusUnauthorized
+	if w := b.do("POST", "/api/settings/shodan/test", map[string]any{}); w.Code != http.StatusBadGateway || !strings.Contains(w.Body.String(), "rejected") {
+		t.Errorf("rejected key = %d %s", w.Code, w.Body)
+	}
+	srv.Close()
+	if w := b.do("POST", "/api/settings/shodan/test", map[string]any{}); w.Code != http.StatusBadGateway || strings.Contains(w.Body.String(), key) {
+		t.Errorf("unreachable Shodan = %d %s", w.Code, w.Body)
+	}
+}
+
+func TestOneProxyCanBeTested(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	b.ok("POST", "/api/settings/proxies", map[string]any{"urls": []string{"http://127.0.0.1:1", "http://127.0.0.1:2"}}, nil)
+	b.ok("POST", "/api/settings/proxies/p2/test", map[string]any{}, nil)
+	var got struct {
+		Proxies []struct {
+			ID     string
+			Tested bool
+		}
+	}
+	b.ok("GET", "/api/settings", nil, &got)
+	if len(got.Proxies) != 2 || got.Proxies[0].Tested || !got.Proxies[1].Tested {
+		t.Errorf("proxies = %+v", got.Proxies)
+	}
+	if w := b.do("POST", "/api/settings/proxies/p9/test", map[string]any{}); w.Code != http.StatusBadRequest {
+		t.Errorf("unknown proxy = %d", w.Code)
+	}
+}
+
+func TestLoginLog(t *testing.T) {
+	b := newBench(t, 1)
+	b.signIn()
+	b.s.tunnel.status = TunnelStatus{State: "on", URL: "https://calm-fin.trycloudflare.com"}
+	from := func(peer, host string) Login {
+		r := httptest.NewRequest("POST", "/api/login", nil)
+		r.RemoteAddr, r.Host = peer, host
+		r.Header.Set("CF-Connecting-IP", "9.9.9.9")
+		return b.s.loginFrom(r)
+	}
+	if x := from("127.0.0.1:1", "calm-fin.trycloudflare.com"); x.IP != "9.9.9.9" || x.Via != "tunnel" {
+		t.Errorf("tunnel login = %+v", x)
+	}
+	for name, x := range map[string]Login{
+		"another host name": from("127.0.0.1:1", "localhost:8787"),
+		"a remote peer":     from("203.0.113.5:1", "calm-fin.trycloudflare.com"),
+	} {
+		if x.IP == "9.9.9.9" || x.Via != "direct" {
+			t.Errorf("%s spoofed its address: %+v", name, x)
+		}
+	}
+	b.ok("POST", "/api/login", map[string]string{"password": testPassword}, nil)
+	b.do("POST", "/api/login", map[string]string{"password": "not the password"})
+	var out struct{ Logins []Login }
+	b.ok("GET", "/api/settings", nil, &out)
+	if len(out.Logins) != 2 || out.Logins[0].At < out.Logins[1].At || out.Logins[0].IP == "" {
+		t.Errorf("logins = %+v, want the setup and one login", out.Logins)
+	}
+	for range keepLogins {
+		b.s.logins.add(Login{IP: "1.2.3.4"})
+	}
+	if n := len(b.s.logins.all()); n != keepLogins {
+		t.Errorf("kept %d", n)
 	}
 }

@@ -961,6 +961,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	// construction: a spawned-but-never-called worker must not appear in the
 	// event stream (and TUI) as running.
 	workerReg.SetEmit(emit)
+	workerReg.SetLeadMail(func() bool { return ctrl.HasInstructionsFor("lead") })
 	// A worker counts as an active child (blocking finish_scan) only while its
 	// invocation is in flight; background workers no longer exist.
 	lc.activeChildren = workerReg.InFlight
@@ -1212,7 +1213,7 @@ func RunHeadless(ctx context.Context, opts Options) (Result, error) {
 	unknownTool := func(ctx context.Context, name, argumentsJSON string) (string, bool, error) {
 		if handled, err := workerReg.Start(name, argumentsJSON, nil); handled {
 			if errors.Is(err, ErrWorkerBusy) {
-				return fmt.Sprintf("worker %s is already running; call wait_for_workers to collect its result.", name), true, nil
+				return fmt.Sprintf("worker %s is already running, so this request was not delivered. Use send_to_agent to give it a new order now, or wait_for_workers to collect its result first.", name), true, nil
 			}
 			if err != nil {
 				return fmt.Sprintf("worker %s could not start: %v", name, err), true, nil

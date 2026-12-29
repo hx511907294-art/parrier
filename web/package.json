@@ -21,6 +21,9 @@
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
     "remark-mdx": "^3.1.1",
+    "shiki": "^4.0.0",
+    "@shikijs/langs": "^4.0.0",
+    "@shikijs/themes": "^4.0.0",
     "three": "^0.188.0"
   },
   "devDependencies": {

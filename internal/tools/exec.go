@@ -18,6 +18,9 @@ func runExec(ctx context.Context, cfg Config, in *ExecInput) (string, error) {
 	if strings.TrimSpace(in.Command) == "" {
 		return "", fmt.Errorf("command is required")
 	}
+	if err := CheckTargetVisible(in.Command); err != nil {
+		return "", err
+	}
 	if cfg.Checker != nil {
 		if verdict := cfg.Checker.CheckCommand(in.Command); verdict != nil && verdict.Banned && !verdict.Exempt {
 			return "", fmt.Errorf("the command targets a restricted host or domain and was not executed")

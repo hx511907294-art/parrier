@@ -70,7 +70,9 @@ ended and one failed.
 interim finding; it joins the same queue, so a waiting `wait_for_workers`
 returns it while the worker keeps going. The lead answers with
 `send_to_agent`, delivered at the worker's next model call as `[LEAD ORDER]`,
-never as operator text. The `balanced` posture runs 4 agents at once.
+never as operator text. An order the worker ended without reading comes back
+with its result. An operator message to the lead also ends a blocked
+`wait_for_workers`, so the lead reads it at once. The `balanced` posture runs 4 agents at once.
 
 `PARRIER_PROVIDER_CONCURRENCY` (default `1`) serializes outbound model
 requests per provider, process-wide, to stay inside small plan concurrency

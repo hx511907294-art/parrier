@@ -123,7 +123,7 @@ apktool b -o /workspace/out/patched.apk /workspace/out/app
 zipalign -f 4 /workspace/out/patched.apk /workspace/out/aligned.apk
 # One-off debug key (never a real signing key):
 keytool -genkey -v -keystore /workspace/out/debug.keystore -storepass android \
-  -keypass android -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=parrier"
+  -keypass android -alias a -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug"
 apksigner sign --ks /workspace/out/debug.keystore --ks-pass pass:android \
   --out /workspace/out/signed.apk /workspace/out/aligned.apk
 adb ["install","-r","/workspace/out/signed.apk"]   # uninstall the original first if signatures clash

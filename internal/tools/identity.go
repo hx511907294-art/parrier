@@ -161,6 +161,15 @@ func newIdentityAddTool(store *IdentityStore) (tool.InvokableTool, error) {
 	return utils.InferTool("identity_add",
 		"Store a named test identity (role, tenant, headers, cookies, bearer token) for authorization/IDOR/BOLA testing with identity_replay and compare_identities. Secrets are persisted to the run's identity store but never echoed back by any tool.",
 		func(ctx context.Context, in *identityAddInput) (string, error) {
+			if err := checkTargetVisibleMap(in.Headers); err != nil {
+				return "", err
+			}
+			if err := checkTargetVisibleMap(in.Cookies); err != nil {
+				return "", err
+			}
+			if err := CheckTargetVisible(in.Token); err != nil {
+				return "", err
+			}
 			id := Identity{
 				Name: in.Name, Role: in.Role, Tenant: in.Tenant,
 				Headers: in.Headers, Cookies: in.Cookies, Token: in.Token, Notes: in.Notes,
@@ -274,6 +283,10 @@ func replayOnce(ctx context.Context, client *http.Client, checker *policy.Checke
 		return res
 	}
 	applyIdentity(req, id, headers)
+	if err := CheckTargetVisibleRequest(req, body); err != nil {
+		res.Err = err.Error()
+		return res
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		res.Err = "request failed: " + err.Error()

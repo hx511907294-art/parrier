@@ -76,6 +76,9 @@ func newNucleiTool(runner ArgvRunner, checker *policy.Checker) (tool.InvokableTo
 			if target == "" {
 				return "", fmt.Errorf("url is required")
 			}
+			if err := CheckTargetVisible(target); err != nil {
+				return "", err
+			}
 			if checker != nil {
 				if v := checker.CheckTargetString(target); v.Banned && !v.Exempt {
 					return "", fmt.Errorf("the target is restricted and was not scanned")

@@ -101,6 +101,9 @@ type WorkerRegistry struct {
 	// changed is closed and replaced on every completion, invocation end, so
 	// WaitCompletions can block on it and re-check.
 	changed chan struct{}
+	// leadMail reports whether operator text is queued for the lead. A blocked
+	// WaitCompletions returns when it is, so the lead can read it.
+	leadMail func() bool
 }
 
 // NewWorkerRegistry builds a registry. maxConcurrent < 1 is clamped to 1.
@@ -700,10 +703,15 @@ func (r *WorkerRegistry) runBackground(ctx context.Context, cancel context.Cance
 	text := completionText(name, out, err, onDone, post)
 
 	r.mu.Lock()
-	r.completions = append(r.completions, WorkerCompletionText{Name: name, Text: text})
 	if r.inflight[name] > 0 {
 		r.inflight[name]--
 	}
+	// Order also holds mu, so no order can slip in between this drain and the
+	// worker leaving inflight.
+	if r.inflight[name] == 0 {
+		text += unreadOrders(worker.Inbox().drainOrders())
+	}
+	r.completions = append(r.completions, WorkerCompletionText{Name: name, Text: text})
 	delete(r.cancels[name], id)
 	if len(r.cancels[name]) == 0 {
 		delete(r.cancels, name)
@@ -712,6 +720,15 @@ func (r *WorkerRegistry) runBackground(ctx context.Context, cancel context.Cance
 	r.mu.Unlock()
 	cancel()
 	r.bgWG.Done()
+}
+
+// unreadOrders hands orders a worker ended without reading back to the lead, so
+// they are neither lost nor applied to the worker's next, unrelated run.
+func unreadOrders(orders []string) string {
+	if len(orders) == 0 {
+		return ""
+	}
+	return "\n\n[not delivered: the worker ended before reading these orders and did not act on them; call it by name if they are still needed]\n- " + capText(strings.Join(orders, "\n- "))
 }
 
 // completionText applies OnDone then post. A panicking callback becomes the
@@ -881,8 +898,24 @@ func (r *WorkerRegistry) ResolveDecision(item OperatorItem) bool {
 	return true
 }
 
-// WaitCompletions blocks until a completion is queued, or nothing is in flight,
-// or ctx ends. It removes and returns every queued completion in completion
+// SetLeadMail sets the check for operator text queued for the lead.
+func (r *WorkerRegistry) SetLeadMail(fn func() bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.leadMail = fn
+}
+
+// Wake makes a blocked WaitCompletions re-check. Call it after queueing text
+// for the lead.
+func (r *WorkerRegistry) Wake() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.notifyLocked()
+}
+
+// WaitCompletions blocks until a completion is queued, nothing is in flight,
+// operator text is waiting for the lead (possibly with no completions), or ctx
+// ends. It removes and returns every queued completion in completion
 // order. While blocked it calls tick every workerTickEvery, if tick is set.
 func (r *WorkerRegistry) WaitCompletions(ctx context.Context, tick func()) ([]WorkerCompletionText, error) {
 	var tickC <-chan time.Time
@@ -899,8 +932,12 @@ func (r *WorkerRegistry) WaitCompletions(ctx context.Context, tick func()) ([]Wo
 			r.mu.Unlock()
 			return out, nil
 		}
-		changed := r.changed
+		changed, leadMail := r.changed, r.leadMail
 		r.mu.Unlock()
+		// Checked after taking changed: text queued later closes it via Wake.
+		if leadMail != nil && leadMail() {
+			return nil, nil
+		}
 		select {
 		case <-changed:
 		case <-tickC:

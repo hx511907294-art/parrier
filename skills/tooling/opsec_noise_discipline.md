@@ -114,7 +114,10 @@ value) over words.
 **Nothing about the operator or host crosses to the target.** Keep hostnames,
 local paths (`/home/...`, `C:\Users\...`), default scanner User-Agents, and
 file metadata (EXIF GPS/camera tags, Office authors, PDF producer strings) out
-of payloads and uploads.
+of payloads and uploads. Never write the product name `Parrier`, internal tool
+or agent names, or workspace/host paths into any target-visible value — URL,
+query, request header, body, uploaded filename or content, callback payload, or
+hosted script/marker; use a neutral fictional value instead.
 
 ## Ordering Rules
 

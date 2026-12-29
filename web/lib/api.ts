@@ -36,16 +36,17 @@ export type Provider = {
 export type ModelList = { models: string[]; source: string };
 export type Proxy = {
   id: string; url: string; healthy: boolean; tested: boolean; last_error?: string; latency_ms?: number;
-  exit_ip?: string; geo?: string;
+  exit_ip?: string; geo?: string; last_checked?: string; uses?: number; failures?: number;
 };
 export type Notify = {
   discord: string; slack: string; telegram_token: string; telegram_chat: string;
   kinds: string[]; min_severity: string; details: boolean;
 };
 export type Remote = { allowed_hosts: string[]; mode: string; token: string; hostname: string };
+export type Login = { at: number; ip: string; via: "tunnel" | "direct"; agent?: string };
 export type Engine = {
   target_allow?: string; target_bans?: string; max_turns?: number; max_agents?: number; sandbox_image?: string;
-  reasoning_effort?: string; posture: string; privacy: boolean;
+  reasoning_effort?: string; posture: string; privacy: boolean; shodan_key?: string;
 };
 export type Settings = {
   selected: string; providers: Provider[];
@@ -54,7 +55,7 @@ export type Settings = {
   engine: Engine; proxies: Proxy[]; proxy_mode: string; proxy_error: string;
   notify: Notify; notify_errors: Record<string, string>;
   remote: Remote; tunnel: { available: boolean; state: "off" | "connecting" | "on" | "failed"; url?: string; error?: string };
-  apps: string[]; mcp_servers: MCPServer[];
+  logins: Login[]; apps: string[]; mcp_servers: MCPServer[]; shodan_env: boolean;
 };
 export type Notice = { id: number; kind: string; run: string; title: string; detail?: string; severity?: string; read: boolean };
 
@@ -99,6 +100,7 @@ export const settingsTabs = [
   { id: "engine", label: "Scans" },
   { id: "proxies", label: "Proxies" },
   { id: "mcp", label: "MCP servers" },
+  { id: "integrations", label: "Integrations" },
   { id: "notifications", label: "Notifications" },
   { id: "remote", label: "Remote access" },
   { id: "password", label: "Password" },

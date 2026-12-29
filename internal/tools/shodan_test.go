@@ -167,3 +167,23 @@ func shodanRun(t *testing.T, tl tool.InvokableTool, args string) string {
 	}
 	return out
 }
+
+func TestShodanErrorsNeverHoldTheKey(t *testing.T) {
+	const key = "SECRETSHODANKEY"
+	srv := httptest.NewServer(http.NotFoundHandler())
+	srv.Close() // unreachable: net/http puts the whole URL in the error
+	cfg := ShodanConfig{ShodanBase: srv.URL, Client: http.DefaultClient, lookupAPIKey: func() string { return key }}
+	lookup, err := newShodanLookupTool(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	search, err := newShodanSearchTool(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, out := range []string{shodanRun(t, lookup, `{"target":"1.2.3.4"}`), shodanRun(t, lookup, `{"target":"%zz"}`), shodanRun(t, search, `{"query":"x"}`)} {
+		if strings.Contains(out, key) || !strings.Contains(out, "error") {
+			t.Errorf("out = %s", out)
+		}
+	}
+}

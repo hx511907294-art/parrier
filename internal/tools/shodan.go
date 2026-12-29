@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -119,11 +120,11 @@ func newShodanLookupTool(cfg ShodanConfig) (tool.InvokableTool, error) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 				cfg.shodanBase()+"/shodan/host/"+t+"?key="+key, nil)
 			if err != nil {
-				return shodanJSON(map[string]any{"success": false, "error": err.Error()}), nil
+				return shodanJSON(map[string]any{"success": false, "error": keylessError(err)}), nil
 			}
 			resp, err := cfg.Client.Do(req)
 			if err != nil {
-				return shodanJSON(map[string]any{"success": false, "error": err.Error()}), nil
+				return shodanJSON(map[string]any{"success": false, "error": keylessError(err)}), nil
 			}
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -192,11 +193,11 @@ func newShodanSearchTool(cfg ShodanConfig) (tool.InvokableTool, error) {
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet,
 				cfg.shodanBase()+"/shodan/host/search?key="+key+"&query="+url.QueryEscape(q)+"&page=1", nil)
 			if err != nil {
-				return shodanJSON(map[string]any{"success": false, "error": err.Error()}), nil
+				return shodanJSON(map[string]any{"success": false, "error": keylessError(err)}), nil
 			}
 			resp, err := cfg.Client.Do(req)
 			if err != nil {
-				return shodanJSON(map[string]any{"success": false, "error": err.Error()}), nil
+				return shodanJSON(map[string]any{"success": false, "error": keylessError(err)}), nil
 			}
 			defer resp.Body.Close()
 			raw, _ := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
@@ -234,6 +235,15 @@ func newShodanSearchTool(cfg ShodanConfig) (tool.InvokableTool, error) {
 				"egress": shodanEgress,
 			}), nil
 		})
+}
+
+// keylessError drops the request URL that net/http and net/url put in their
+// errors: it holds the API key, and the text goes to the model.
+func keylessError(err error) string {
+	if ue := (*url.Error)(nil); errors.As(err, &ue) {
+		return "shodan request failed: " + ue.Err.Error()
+	}
+	return err.Error()
 }
 
 func (c ShodanConfig) shodanBase() string {

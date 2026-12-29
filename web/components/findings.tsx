@@ -6,8 +6,10 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { severityRank } from "@/lib/api";
 import { still } from "@/lib/motion";
 import type { Finding, RunView } from "@/lib/run";
+import { isProse } from "@/lib/code";
+import { Code } from "./code";
 import { ReportText } from "./report";
-import { CopyButton, Severity, severityColor, Skeleton } from "./ui";
+import { Severity, severityColor, Skeleton } from "./ui";
 
 const rank = (f: Finding) => severityRank(f.severity) + (f.lead ? 10 : 0);
 /** Worst first, unconfirmed ones last. */
@@ -80,35 +82,38 @@ export function Findings({ items, loading, open, onOpen }: { items: Finding[]; l
 }
 
 function Details({ f }: { f: Finding }) {
+  // Fenced or written as sentences: formatted text. Raw output: a code block.
+  const mixed = (text: string) => (text.includes("```") || isProse(text) ? <ReportText source={text} /> : <Code text={text} />);
   const parts: [string, ReactNode][] = [
-    ["Description", f.description && <ReportText source={f.description} />],
-    ["Where", f.endpoints.length > 0 && <Block text={f.endpoints.join("\n")} />],
-    ["Evidence", f.evidence && <Block text={f.evidence} />],
-    ["Proof of concept", f.poc && <Block text={f.poc} />],
+    ["What is wrong", f.description && <ReportText source={f.description} />],
+    [
+      "Where",
+      f.endpoints.length > 0 && (
+        <ul className="flex flex-wrap gap-2">
+          {f.endpoints.map((e) => (
+            <li key={e} className="rounded-md bg-kumo-recessed px-2 py-1 font-mono text-[13px] [overflow-wrap:anywhere]">
+              {e}
+            </li>
+          ))}
+        </ul>
+      ),
+    ],
+    ["Evidence", f.evidence && mixed(f.evidence)],
+    ["Proof of concept", f.poc && mixed(f.poc)],
     ["How to fix it", f.remediation && <ReportText source={f.remediation} />],
   ];
   return (
-    <dl className="grid gap-5 border-t border-kumo-hairline px-5 py-4 [&_.report]:text-[14px]">
+    <dl className="divide-y divide-kumo-hairline border-t border-kumo-hairline [&_.report]:text-[14px]">
       {parts.map(
         ([name, body]) =>
           body && (
-            <div key={name} className="min-w-0">
-              <dt className="mb-1 font-medium">{name}</dt>
-              <dd>{body}</dd>
+            <div key={name} className="grid min-w-0 gap-x-8 gap-y-2 px-5 py-4 @3xl:grid-cols-[9rem_minmax(0,1fr)]">
+              <dt className="font-semibold">{name}</dt>
+              <dd className="min-w-0 max-w-3xl">{body}</dd>
             </div>
           ),
       )}
     </dl>
-  );
-}
-
-/** Text to run or paste elsewhere. */
-function Block({ text }: { text: string }) {
-  return (
-    <div className="relative">
-      <pre className="max-h-96 overflow-auto rounded-lg bg-kumo-recessed py-3 pr-12 pl-3 font-mono text-[13px] whitespace-pre-wrap [overflow-wrap:anywhere]">{text}</pre>
-      <CopyButton text={text} className="absolute top-2 right-2" />
-    </div>
   );
 }
 

@@ -110,6 +110,7 @@ function App({ children, version }: { children: ReactNode; version?: string }) {
   const live = useMemo(() => ({ ...data, notices: notices ?? [], error, refresh }), [data, notices, error, refresh]);
   const waiting = data.runs?.reduce((n, r) => n + r.pending.length, 0) ?? 0;
   useToasts(notices);
+  useRead(path, refresh, notices);
 
   useEffect(() => {
     const base = nav.find((n) => n.href === path)?.label ?? (path === "/new" ? "New run" : "Run");
@@ -171,6 +172,17 @@ function useToasts(notices?: Notice[]) {
         actions: [{ children: "Open run", size: "sm", onClick: () => router.push(runPage(n.run)) }],
       });
   }, [notices, router, toasts]);
+}
+
+const none: Notice[] = [];
+/** What is on screen is read: the whole list, or the notices of the open run. */
+function useRead(path: string, refresh: () => void, notices = none) {
+  useEffect(() => {
+    if (document.hidden) return;
+    const run = path === "/notifications" ? "" : path === "/run" ? new URLSearchParams(location.search).get("name") : null;
+    if (run === null || !notices.some((n) => !n.read && (!run || n.run === run))) return;
+    api("POST", "/notifications/read", { run }).then(refresh, () => {}); // the next poll tries again
+  }, [path, notices, refresh]);
 }
 
 function TopBar({ onSearch }: { onSearch: () => void }) {
@@ -238,8 +250,9 @@ function Side({ version, onSearch }: { version?: string; onSearch: () => void })
           <LiveRuns />
         </Suspense>
       </Sidebar.Content>
-      <Sidebar.Footer>
-        <div className={`flex w-full items-center gap-1 ${slim ? "flex-col" : ""}`}>
+      {/* Kumo fixes the footer at one row and clips the rest; collapsed, the buttons stack. */}
+      <Sidebar.Footer className={slim ? "h-auto py-2" : ""}>
+        <div className={`flex w-full items-center gap-1 ${slim ? "flex-col-reverse" : ""}`}>
           {!isMobile && <Sidebar.Trigger />}
           <ThemeButton />
           <Button

@@ -37,7 +37,7 @@ Each `frida_*` call is an isolated bounded window (8s default, 60s max). State f
 
 - **Search CodeShare first**: before writing custom Frida JS from scratch (bypasses, crypto/JNI hooks, UI/method hooks), call `frida_search(query=..., source="codeshare")` + `frida_get_script(id)` to adapt a proven script instead of debugging custom JS across multiple retries.
 - **Self-contained scripts**: re-include helpers (`hex`, etc.) in every call; return findings via `send(payload)` (`messages[].payload`); check `script_errors` for exceptions.
-- **Early exit**: once your hook captures what it needs, send `send({..., done: true})` (or `send({__parrier_done: true})`) to end the collection window immediately instead of waiting out the full timeout.
+- **Early exit**: once your hook captures what it needs, send `send({..., done: true})` to end the collection window immediately instead of waiting out the full timeout.
 - **No user taps during window**: poll for live instances via `setInterval` + `Java.choose` and invoke target methods from JS, or hook startup paths (`spawn=true`).
 - **Frida 17 ESM bridge imports**: `Java` and `ObjC` are NOT globals. Every script touching Java/ObjC MUST start with:
   ```js
@@ -282,7 +282,7 @@ Java.perform(function () {
   }
   var seq = 0;
   var CaptureCallback = Java.registerClass({
-    name: "ai.parrier.OkHttpCapture",
+    name: "ai.internal.OkHttpCapture",
     implements: [Java.use("okhttp3.Callback")],
     fields: {id: "int", inner: "okhttp3.Callback"},
     methods: {

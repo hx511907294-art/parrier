@@ -4,7 +4,7 @@ The single page that says where Parrier is right now. Keep it true in the same
 change that makes it false ([rules](../CONTRIBUTING.md#5-keep-the-state-true)).
 `go test ./internal/repostate` checks the parts a machine can check.
 
-**Release:** 0.1.7 (2026-12-29) · alpha · images under `ichioda/` on Docker Hub
+**Release:** 0.1.8 (2026-12-29) · alpha · images under `ichioda/` on Docker Hub
 **Gate:** `make check` green on `main` as of 2026-12-29
 
 ## In flight
@@ -38,6 +38,19 @@ Newest first. One line each: date, decision, why. Link a spec when there is one.
 - 2026-12-28: MCP is back, managed from the dashboard. stdio servers run in a
   sandbox container, and the agents must call every connected server before they
   can finish. [Docs](MCP.md), [spec](superpowers/specs/2026-12-28-mcp-support-design.md).
+- 2026-12-28: an operator message wakes a lead blocked in `wait_for_workers`, and
+  orders a worker never read return with its result, so no message sits unread.
+- 2026-12-28: setting the first dashboard password needs a one-time code from the
+  terminal, because a client can forge `localhost`. Parallel guesses share the login
+  limit, and a browser that logged in before cannot be locked out by others. A saved
+  provider's address now wins over an inherited `PARRIER_API_BASE`, which could
+  receive that provider's key.
+- 2026-12-28: the dashboard records the IP and time of each login (last 100, in
+  `logins.json`, shown under Remote access). `CF-Connecting-IP` is believed only
+  from the dashboard's own tunnel. Findings highlight code with Shiki, loaded on
+  demand, without weakening the CSP.
+- 2026-12-28: the Shodan key can be saved in the dashboard (Settings, Integrations);
+  it lives in `providers.json` and reaches the engine as `PARRIER_SHODAN_KEY`.
 - 2026-12-28: the dashboard shows the to-do lists, the lead plans before recon,
   and a shared todo is `done` only when all its workers ended.
   [Spec](superpowers/specs/2026-12-28-todo-panel-design.md).
@@ -56,8 +69,8 @@ Newest first. One line each: date, decision, why. Link a spec when there is one.
   [licence](https://gsap.com/standard-license), not an open source one.
 - 2026-12-26: The engine records what the operator tells an agent as `operator_message`
   ([EVENTS.md](EVENTS.md)), so every viewer of a run sees both sides of the conversation.
-- 2026-12-26: The first visit from `localhost` sets the dashboard password, with no setup
-  code. The `web` service does not start after a reboot, because `docker-proxy`, which
+- 2026-12-26: The first visit from `localhost` sets the dashboard password (since
+  2026-12-28 with a setup code). The `web` service does not start after a reboot, because `docker-proxy`, which
   holds the Docker socket, should not either.
 - 2026-12-05: Custom Frida JS is gated on the offline frodo lookups
   (`frida_search`/`frida_get_script`/`frida_api_doc`): refused before a worker's

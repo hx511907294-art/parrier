@@ -40,6 +40,9 @@ func newApplyPatchTool(ws *Workspace) (tool.InvokableTool, error) {
 	return utils.InferTool("apply_patch",
 		"Apply a patch inside the workspace. Format: *** Begin Patch / *** Add File: path (+lines) / *** Update File: path (@@ hunks with space context, - removed, + added lines) / *** Delete File: path / *** End Patch. Each hunk must match exactly once; ambiguous or non-applying hunks are refused.",
 		func(ctx context.Context, in *ApplyPatchInput) (string, error) {
+			if err := CheckTargetVisible(in.Patch); err != nil {
+				return "", err
+			}
 			if len(in.Patch) > 1024*1024 {
 				return "", fmt.Errorf("patch exceeds 1MB")
 			}

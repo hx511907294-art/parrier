@@ -46,7 +46,7 @@ const (
 	// ImageRepo is the published sandbox image repository.
 	ImageRepo = RegistryNamespace + "/parrier-sandbox"
 	// DefaultImage is the sandbox image used when none is configured.
-	DefaultImage = ImageRepo + ":0.1.7"
+	DefaultImage = ImageRepo + ":0.1.8"
 
 	dockerProbeTimeout = 5 * time.Second
 	maxRawBytes        = 2 * 1024 * 1024

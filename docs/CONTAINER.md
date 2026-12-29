@@ -51,9 +51,13 @@ mounts, no Docker socket, and port 8787 published on `127.0.0.1`. Its scans run
 inside that container, so stopping it or updating it stops them. A stopped scan
 can be resumed. It comes back by itself after a crash, not after a reboot.
 
-- **Password.** The first visit sets it, and only when the dashboard is opened as
-  `localhost`. That check trusts the `Host` header, which a client on the network
-  can forge. Set the password before you change `PARRIER_WEB_BIND`.
+- **Password.** The first visit sets it. That takes the one-time setup code, which
+  `parrier web` and `parrier web status` print and the service log does too, and a
+  dashboard opened as `localhost`. The code is what keeps others out: a client can
+  forge the `Host` header, and a reverse proxy may rewrite it.
+- **Login limit.** Five wrong passwords per address and 100 in total, in 15 minutes.
+  A browser that has logged in before has its own five and ignores the total, so
+  strangers cannot lock it out. They can still delay a login from a new browser.
 - **Names.** It answers to `localhost`, IP addresses, the tunnel's name and the
   names in `PARRIER_WEB_ALLOWED_HOSTS` or in the settings, and to nothing else.
 - **Plain HTTP.** The port has no TLS. For another machine use SSH, Tailscale or the
@@ -62,7 +66,8 @@ can be resumed. It comes back by itself after a crash, not after a reboot.
   on, inside the `web` container, and only once there is a password. Cloudflare
   sees the traffic of the tunnel.
 - **Sandboxes.** On Docker Desktop a sandbox can reach the port through
-  `host.docker.internal`. The login is what protects the dashboard from it.
+  `host.docker.internal`. The login, and before it the setup code, protects the
+  dashboard from it.
 
 ## What Parrier can and cannot ask the daemon for
 

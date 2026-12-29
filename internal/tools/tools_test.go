@@ -145,8 +145,8 @@ func TestToolSetInvocation(t *testing.T) {
 	if _, err := byName["read_file"].InvokableRun(context.Background(), `{"path":"../../secret"}`); err == nil {
 		t.Fatal("read escaped workspace")
 	}
-	out, err = byName["exec_command"].InvokableRun(context.Background(), `{"command":"echo parrier-smoke"}`)
-	if err != nil || !strings.Contains(out, "parrier-smoke") {
+	out, err = byName["exec_command"].InvokableRun(context.Background(), `{"command":"echo smoke-check"}`)
+	if err != nil || !strings.Contains(out, "smoke-check") {
 		t.Fatalf("exec: %q %v", out, err)
 	}
 	out, err = byName["notes"].InvokableRun(context.Background(), `{"note":"found /admin"}`)

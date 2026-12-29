@@ -17,6 +17,8 @@ providers.json
 /web/notifications.json
 /web/launches/
 /web/remote.json
+/web/logins.json
+/web/setup-code*
 proxies.json
 .env
 *.key

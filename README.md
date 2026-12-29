@@ -90,7 +90,7 @@ Start the dashboard and open <http://localhost:8787>:
 parrier web
 ```
 
-The first visit sets a password. Add a model provider under **Settings → Models**, paste a
+The first visit asks for the setup code `parrier web` printed and sets a password. Add a model provider under **Settings → Models**, paste a
 target into **New run** and start.
 
 Prefer the terminal? `parrier chat` opens the console, where `/model` sets up a provider.
@@ -123,10 +123,12 @@ access.
 parrier web                  # start it, then open http://localhost:8787
 parrier web stop             # stop it, and the scans it is running
 parrier web logs             # what it is doing
-parrier web reset-password   # forget the password
+parrier web status           # is a password set? if not, the setup code
+parrier web reset-password   # forget the password, show a new setup code
 ```
 
-The password can only be set from `localhost`. After a reboot, run `parrier web` again. To
+The password can only be set from `localhost`, with the one-time setup code that `parrier web`
+prints. After a reboot, run `parrier web` again. To
 reach the dashboard from another machine:
 
 - **SSH:** `ssh -L 8787:127.0.0.1:8787 user@host`, then open `http://localhost:8787`.
@@ -290,6 +292,7 @@ and CI, the launcher passes your `PARRIER_*` variables into the container. Every
 | `PARRIER_APPROVAL_POLICY` | JSON, e.g. `{"mode":"supervised"}`; modes `auto` `supervised` `manual` |
 | `PARRIER_MCP` | MCP servers for a headless run: names separated by commas, or `none` |
 | `PARRIER_WEB_PORT` `PARRIER_WEB_BIND` | Dashboard port (`8787`) and the address it is published on (`127.0.0.1`) |
+| `PARRIER_SHODAN_KEY` | Shodan API key for host lookups and searches; the dashboard can save it instead |
 | `PARRIER_WEB_ALLOWED_HOSTS` | Extra host names the dashboard answers to, separated by commas |
 | `PARRIER_WEB_MAX_RUNS` | Dashboard scans at the same time (`2`); the rest wait in a queue |
 

@@ -156,6 +156,9 @@ func runHTTP(ctx context.Context, ws *Workspace, checker *policy.Checker, client
 	for k, v := range in.Headers {
 		req.Header.Set(k, v)
 	}
+	if err := CheckTargetVisibleRequest(req, in.Body); err != nil {
+		return "", err
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		if pool != nil {

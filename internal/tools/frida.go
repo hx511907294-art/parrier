@@ -150,7 +150,7 @@ func newFridaTools(cfg FridaConfig) ([]tool.InvokableTool, error) {
 		return nil, err
 	}
 	spawnTool, err := utils.InferTool("frida_spawn_hook",
-		"Spawn an Android app with JavaScript already loaded, before the app's main thread runs. Use it to defeat startup root/emulator checks or to read crypto initialized at startup. A custom script is refused until you have called frida_search (e.g. source='codeshare') / frida_get_script to reuse a proven hook or frida_api_doc to verify a Frida 17 API, and again after a custom script throws or never fires. Pass modes (e.g. modes=\"bypass\" or \"bypass,unpin\") to automatically prepend Parrier's canned anti-root/anti-Frida/unpin prelude before your custom script in one session. The call blocks for the whole window, so trigger the code you are observing from the script itself: Java.choose a live instance (poll with setInterval until one exists) or Java.use(...).$new(), call the method, send() its arguments and return value, and send({done: true}) to end the window early. Do not drive the app with adb input taps alongside it. The script's send() payloads come back as JSON messages; prelude bypass fires are summarized under prelude.fired; script exceptions are reported separately.",
+		"Spawn an Android app with JavaScript already loaded, before the app's main thread runs. Use it to defeat startup root/emulator checks or to read crypto initialized at startup. A custom script is refused until you have called frida_search (e.g. source='codeshare') / frida_get_script to reuse a proven hook or frida_api_doc to verify a Frida 17 API, and again after a custom script throws or never fires. Pass modes (e.g. modes=\"bypass\" or \"bypass,unpin\") to automatically prepend the canned anti-root/anti-Frida/unpin prelude before your custom script in one session. The call blocks for the whole window, so trigger the code you are observing from the script itself: Java.choose a live instance (poll with setInterval until one exists) or Java.use(...).$new(), call the method, send() its arguments and return value, and send({done: true}) to end the window early. Do not drive the app with adb input taps alongside it. The script's send() payloads come back as JSON messages; prelude bypass fires are summarized under prelude.fired; script exceptions are reported separately.",
 		func(ctx context.Context, in *FridaSpawnInput) (string, error) {
 			pkg := firstNonEmpty(in.Package, cfg.Package)
 			if strings.TrimSpace(pkg) == "" {
@@ -187,7 +187,7 @@ func newFridaTools(cfg FridaConfig) ([]tool.InvokableTool, error) {
 		return nil, err
 	}
 	attachTool, err := utils.InferTool("frida_attach",
-		"Attach to an already running Android app and load JavaScript into it. Use for hooks that act on user/UI activity after the app is up. A custom script is refused until you have called frida_search (e.g. source='codeshare') / frida_get_script to reuse a proven hook or frida_api_doc to verify a Frida 17 API, and again after a custom script throws or never fires. Pass modes (e.g. modes=\"bypass\" or \"unpin\") to prepend Parrier's canned prelude before your custom script. The script's send() payloads come back as JSON messages; script exceptions are reported separately.",
+		"Attach to an already running Android app and load JavaScript into it. Use for hooks that act on user/UI activity after the app is up. A custom script is refused until you have called frida_search (e.g. source='codeshare') / frida_get_script to reuse a proven hook or frida_api_doc to verify a Frida 17 API, and again after a custom script throws or never fires. Pass modes (e.g. modes=\"bypass\" or \"unpin\") to prepend the canned prelude before your custom script. The script's send() payloads come back as JSON messages; script exceptions are reported separately.",
 		func(ctx context.Context, in *FridaAttachInput) (string, error) {
 			target := firstNonEmpty(in.Target, cfg.Package)
 			if strings.TrimSpace(target) == "" {
@@ -496,6 +496,9 @@ var (
 // used, and rejecting common Frida 17/NativeCallback pitfalls) before composing
 // any requested canned prelude modes.
 func lintAndPrepareFridaScript(modes, script string) (string, error) {
+	if err := CheckTargetVisible(script); err != nil {
+		return "", err
+	}
 	cleaned := stripFridaJSComments(script)
 	if fridaBacktraceRe.MatchString(cleaned) {
 		return "", errors.New("Frida JS lint error: use Backtracer.ACCURATE / Backtracer.FUZZY (not Backtrace.*). Check frida_api_doc('Backtracer') if unsure.")
@@ -800,7 +803,7 @@ Java.perform(function () {
     var X509TM = Java.use("javax.net.ssl.X509TrustManager");
     var SSLContext = Java.use("javax.net.ssl.SSLContext");
     var PermissiveTM = Java.registerClass({
-      name: "ai.parrier.PermissiveTrustManager_" + Date.now(),
+      name: "ai.internal.PermissiveTrustManager_" + Date.now(),
       implements: [X509TM],
       methods: {
         checkClientTrusted: function () {},
@@ -859,7 +862,7 @@ Java.perform(function () {
     var seen = [];
     groups.forEach(function (group) {
       group.classes.forEach(function (klass) {
-        if (klass.name.indexOf("ai.parrier.PermissiveTrustManager_") === 0) return;
+        if (klass.name.indexOf("ai.internal.PermissiveTrustManager_") === 0) return;
         seen.push(klass.name);
         try {
           var C = Java.use(klass.name);
@@ -1174,7 +1177,7 @@ Java.perform(function () {
   var seq = 0;
 
   var CaptureCallback = Java.registerClass({
-    name: "ai.parrier.OkHttpCapture_" + Date.now(),
+    name: "ai.internal.OkHttpCapture_" + Date.now(),
     implements: [Java.use("okhttp3.Callback")],
     fields: {id: "int", inner: "okhttp3.Callback"},
     methods: {

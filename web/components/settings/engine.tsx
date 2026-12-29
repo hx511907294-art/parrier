@@ -1,11 +1,9 @@
 "use client";
 
-import { Badge, Button, Empty } from "@cloudflare/kumo";
-import { ArrowsClockwise, GlobeHemisphereWest } from "@phosphor-icons/react";
 import { useState } from "react";
 import type { TabProps } from "@/app/settings/page";
-import { api, type Proxy } from "@/lib/api";
-import { Choices, ConfirmButton, ErrorText, Input, SaveBar, Section, Select, Textarea, Toggle, useAction } from "../ui";
+import { api } from "@/lib/api";
+import { Choices, ErrorText, Input, SaveBar, Section, Select, Toggle, useAction } from "../ui";
 
 export function EngineForm({ settings, reload }: TabProps) {
   const [form, setForm] = useState(settings.engine);
@@ -66,101 +64,6 @@ export function EngineForm({ settings, reload }: TabProps) {
     </form>
   );
 }
-
-export function Proxies({ settings, reload }: TabProps) {
-  const [urls, setUrls] = useState("");
-  const add = useAction();
-  const action = useAction();
-  const [testing, setTesting] = useState(false);
-  const some = settings.proxies.length > 0;
-  return (
-    <div className="grid gap-8">
-      <Section
-        title="Proxies"
-        about="Where traffic to targets leaves from."
-        actions={
-          some && (
-            <Button
-              icon={ArrowsClockwise}
-              loading={testing}
-              disabled={action.busy}
-              onClick={async () => {
-                setTesting(true);
-                await action.run(() => api("POST", "/settings/proxies/test", {}).then(reload));
-                setTesting(false);
-              }}
-            >
-              Test all
-            </Button>
-          )
-        }
-      >
-        <ErrorText>{settings.proxy_error || action.error}</ErrorText>
-        {some ? (
-          <>
-            <Choices
-              label="How to use them"
-              value={settings.proxy_mode}
-              onChange={(Mode) => action.run(() => api("PUT", "/settings/proxies/mode", { Mode }).then(reload))}
-              options={[
-                { value: "single", label: "One proxy", hint: "All traffic uses the same one" },
-                { value: "pool", label: "Rotate", hint: "Traffic is spread over the working ones" },
-              ]}
-            />
-            <ul className="divide-y divide-kumo-hairline">
-              {settings.proxies.map((p) => (
-                <li key={p.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 last:pb-0">
-                  <div className="grid min-w-0 flex-1 basis-56">
-                    <span className="truncate font-mono text-[13px]">{p.url}</span>
-                    <span className="text-[13px] text-kumo-subtle">{about(p)}</span>
-                  </div>
-                  <Badge appearance="dot" variant={!p.tested ? "neutral" : p.healthy ? "success" : "error"}>
-                    {!p.tested ? "Not tested" : p.healthy ? "Working" : "Not working"}
-                  </Badge>
-                  <ConfirmButton
-                    title="Delete this proxy?"
-                    about="Runs in progress keep using it until they end."
-                    confirm="Delete proxy"
-                    disabled={action.busy}
-                    onConfirm={() => action.run(() => api("DELETE", "/settings/proxies/" + encodeURIComponent(p.id)).then(reload))}
-                  >
-                    Delete
-                  </ConfirmButton>
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <Empty size="sm" icon={<GlobeHemisphereWest size={32} className="text-kumo-subtle" />} title="No proxies" description="Traffic to targets leaves from this machine's address." />
-        )}
-      </Section>
-      <form
-        className="grid gap-4"
-        onSubmit={async (e) => {
-          e.preventDefault();
-          const ok = await add.run(() => api("POST", "/settings/proxies", { urls: urls.split(/\s+/).filter(Boolean) }));
-          if (ok) setUrls("");
-          await reload(); // valid ones are added even when another was refused
-        }}
-      >
-        <Section title="Add proxies">
-          <Textarea
-            label="Addresses"
-            required
-            spellCheck={false}
-            mono
-            value={urls}
-            onChange={setUrls}
-            hint="One per line, for example socks5://user:password@host:1080. Passwords are hidden after saving."
-          />
-        </Section>
-        <SaveBar action={add} label="Add" />
-      </form>
-    </div>
-  );
-}
-
-const about = (p: Proxy) => (p.healthy ? [p.geo, p.exit_ip, p.latency_ms && `${p.latency_ms} ms`].filter(Boolean).join(", ") : p.last_error);
 
 export function Password() {
   const empty = { Current: "", Next: "", again: "" };

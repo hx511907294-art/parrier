@@ -114,6 +114,9 @@ func validateFinding(ctx context.Context, lc *lifecycle, checker *policy.Checker
 			req.Header.Set(k, v)
 		}
 	}
+	if err := tools.CheckTargetVisibleRequest(req, args.Body); err != nil {
+		return "", err
+	}
 
 	resp, err := client.Do(req)
 	if err != nil {

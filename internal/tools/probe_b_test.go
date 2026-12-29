@@ -221,7 +221,7 @@ func TestProbeUploadAccepted(t *testing.T) {
 	}
 	out, err := tl.InvokableRun(context.Background(), mustJSON(t, map[string]any{
 		"url": server.URL + "/upload", "file_field": "file",
-		"filename": "marker.txt", "content_type": "text/plain", "content": "parrier-probe-marker",
+		"filename": "marker.txt", "content_type": "text/plain", "content": "probe-marker",
 	}))
 	if err != nil {
 		t.Fatalf("probe_upload: %v", err)
@@ -252,7 +252,7 @@ func TestProbeUploadRejectedBySignature(t *testing.T) {
 	}
 	out, err := tl.InvokableRun(context.Background(), mustJSON(t, map[string]any{
 		"url": server.URL + "/upload", "file_field": "file",
-		"filename": "marker.txt", "content_type": "text/plain", "content": "parrier-probe-marker",
+		"filename": "marker.txt", "content_type": "text/plain", "content": "probe-marker",
 	}))
 	if err != nil {
 		t.Fatalf("probe_upload: %v", err)
