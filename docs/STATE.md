@@ -4,7 +4,7 @@ The single page that says where Parrier is right now. Keep it true in the same
 change that makes it false ([rules](../CONTRIBUTING.md#5-keep-the-state-true)).
 `go test ./internal/repostate` checks the parts a machine can check.
 
-**Release:** 0.1.7 (2026-12-29) · alpha · images under `ichioda/` on Docker Hub
+**Release:** 0.1.8 (2026-12-29) · alpha · images under `ichioda/` on Docker Hub
 **Gate:** `make check` green on `main` as of 2026-12-29
 
 ## In flight

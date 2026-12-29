@@ -15,7 +15,7 @@
 # -IncludeSandbox:$true is used for a fully offline bundle.
 [CmdletBinding()]
 param(
-    [string]$Version = '0.1.7',
+    [string]$Version = '0.1.8',
     [string]$OutDir = 'dist',
     [bool]$IncludeSandbox = $false,
     [bool]$IncludeLab = $false
@@ -156,9 +156,9 @@ try {
 
     if ($IncludeSandbox) {
         Write-Host 'Pulling the stock sandbox image for offline use ...'
-        & docker pull ichioda/parrier-sandbox:0.1.7
+        & docker pull ichioda/parrier-sandbox:0.1.8
         Assert-LastExit 'sandbox image pull'
-        $images += 'ichioda/parrier-sandbox:0.1.7'
+        $images += 'ichioda/parrier-sandbox:0.1.8'
     }
 
     if ($IncludeSandbox -or $IncludeLab) {
